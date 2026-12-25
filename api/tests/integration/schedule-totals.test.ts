@@ -1,0 +1,92 @@
+import request from 'supertest';
+import { vi } from 'vitest';
+import { createApp } from '../../src/app';
+import { toKobo } from '../../src/lib/money';
+import type { Instalment } from '../../src/modules/loans/loan.types';
+import { buildLoanTerms } from '../../src/modules/loans/schedule';
+import { closeConnections, createUserWithWallet, resetDatabase } from '../helpers/factories';
+
+vi.mock('../../src/integrations/adjutor/karma.client', () => ({
+  checkKarma: vi.fn(async (identity: string) => ({
+    identity,
+    blacklisted: false,
+    reason: null,
+    checkedAt: new Date().toISOString(),
+  })),
+}));
+
+const app = createApp();
+const sum = (schedule: Instalment[], field: 'amount' | 'principal' | 'interest') =>
+  schedule.reduce((total, instalment) => total + toKobo(instalment[field]), 0);
+
+describe('LP-103: instalments add up to the total repayable', () => {
+  beforeEach(resetDatabase);
+  afterAll(closeConnections);
+
+  const apply = (token: string, principal: number) =>
+    request(app).post('/loans').set('Authorization', `Bearer ${token}`).send({ principal, tenureMonths: 3 });
+
+  const repay = (token: string, id: number, amount: number) =>
+    request(app).post(`/loans/${id}/repayments`).set('Authorization', `Bearer ${token}`).send({ amount });
+
+  it('adds up for every tenure and a wide range of amounts', () => {
+    const wrong: string[] = [];
+    for (let tenureMonths = 1; tenureMonths <= 6; tenureMonths += 1) {
+      for (let kobo = 500_000; kobo <= 50_000_000; kobo += 49_999) {
+        const principal = kobo / 100;
+        const terms = buildLoanTerms({ principal, tenureMonths, monthlyInterestRate: 0.05, startDate: new Date() });
+        const { schedule } = terms;
+        const first = schedule[0] as Instalment;
+        const correct =
+          sum(schedule, 'amount') === toKobo(terms.totalRepayable) &&
+          sum(schedule, 'principal') === kobo &&
+          sum(schedule, 'interest') === toKobo(terms.interest) &&
+          schedule.every((item) => toKobo(item.amount) === toKobo(item.principal) + toKobo(item.interest)) &&
+          // Every instalment but the last is the same, and the last differs by a few kobo at most.
+          schedule.slice(0, -1).every((item) => item.amount === first.amount && item.principal === first.principal) &&
+          Math.abs(toKobo(schedule.at(-1)?.amount ?? 0) - toKobo(first.amount)) <= tenureMonths / 2;
+        if (!correct) {
+          wrong.push(`${principal} over ${tenureMonths}`);
+        }
+      }
+    }
+    expect(wrong.length, `for example ${wrong.slice(0, 3).join('; ')}`).toBe(0);
+  });
+
+  it('puts the difference on the last instalment', () => {
+    const amounts = (principal: number) =>
+      buildLoanTerms({ principal, tenureMonths: 3, monthlyInterestRate: 0.05, startDate: new Date() }).schedule.map(
+        (instalment) => instalment.amount,
+      );
+    expect(amounts(10_000)).toEqual([3_833.33, 3_833.33, 3_833.34]);
+    expect(amounts(20_000)).toEqual([7_666.67, 7_666.67, 7_666.66]);
+  });
+
+  it.each([
+    ['a kobo short', 10_000],
+    ['a kobo over', 20_000],
+  ])('closes the loan when every instalment is paid as shown (was %s)', async (_case, principal) => {
+    const borrower = await createUserWithWallet(50_000);
+    const { id, schedule } = (await apply(borrower.token, principal)).body.data;
+
+    const results = [];
+    for (const instalment of schedule) {
+      results.push(await repay(borrower.token, id, instalment.amount));
+    }
+
+    expect(results.map((res) => res.status)).toEqual([201, 201, 201]);
+    const { loan } = results[2]?.body.data;
+    expect(loan).toMatchObject({ status: 'closed', outstanding: 0 });
+    expect(loan.schedule.map((item: Instalment) => item.status)).toEqual(['paid', 'paid', 'paid']);
+    expect((await apply(borrower.token, principal)).status).toBe(201);
+  });
+
+  it.each([10_000, 20_000])('marks every instalment paid when a loan of %d is repaid in full', async (principal) => {
+    const borrower = await createUserWithWallet(50_000);
+    const { id, outstanding } = (await apply(borrower.token, principal)).body.data;
+    const { loan } = (await repay(borrower.token, id, outstanding)).body.data;
+
+    expect(loan.status).toBe('closed');
+    expect(loan.schedule.map((item: Instalment) => item.status)).toEqual(['paid', 'paid', 'paid']);
+  });
+});
