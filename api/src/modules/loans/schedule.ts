@@ -30,6 +30,12 @@ export function buildLoanTerms({ principal, tenureMonths, monthlyInterestRate, s
   };
 }
 
+/** Equal parts rounded half up; the last part takes the remainder, so the parts always add up to the total. */
+function splitKobo(total: number, parts: number): number[] {
+  const each = Math.round(total / parts);
+  return Array.from({ length: parts }, (_, index) => (index < parts - 1 ? each : total - each * (parts - 1)));
+}
+
 export function buildRepaymentSchedule({
   principal,
   interest,
@@ -41,22 +47,23 @@ export function buildRepaymentSchedule({
   tenureMonths: number;
   startDate: Date;
 }): Instalment[] {
-  const totalKobo = toKobo(principal) + toKobo(interest);
-  const instalmentKobo = Math.round(totalKobo / tenureMonths);
-  const principalKobo = Math.round(toKobo(principal) / tenureMonths);
-
+  const amounts = splitKobo(toKobo(principal) + toKobo(interest), tenureMonths);
+  const principals = splitKobo(toKobo(principal), tenureMonths);
   const startDay = parseDateString(businessDate(startDate));
 
-  return Array.from({ length: tenureMonths }, (_, index) => ({
-    number: index + 1,
-    dueDate: toDateString(addMonths(startDay, index + 1)),
-    principal: fromKobo(principalKobo),
-    interest: fromKobo(instalmentKobo - principalKobo),
-    amount: fromKobo(instalmentKobo),
-    amountPaid: 0,
-    status: 'pending' as const,
-    paidAt: null,
-  }));
+  return amounts.map((amountKobo, index) => {
+    const principalKobo = principals[index] as number;
+    return {
+      number: index + 1,
+      dueDate: toDateString(addMonths(startDay, index + 1)),
+      principal: fromKobo(principalKobo),
+      interest: fromKobo(amountKobo - principalKobo),
+      amount: fromKobo(amountKobo),
+      amountPaid: 0,
+      status: 'pending' as const,
+      paidAt: null,
+    };
+  });
 }
 
 export function outstandingOnSchedule(schedule: Instalment[]): number {

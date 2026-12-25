@@ -1,6 +1,8 @@
 import request from 'supertest';
 import { vi } from 'vitest';
 import { createApp } from '../../src/app';
+import { db } from '../../src/db/knex';
+import { up as correctLoans } from '../../src/db/migrations/20261225130000_contract_correct_last_instalments';
 import { toKobo } from '../../src/lib/money';
 import type { Instalment } from '../../src/modules/loans/loan.types';
 import { buildLoanTerms } from '../../src/modules/loans/schedule';
@@ -88,5 +90,57 @@ describe('LP-103: instalments add up to the total repayable', () => {
 
     expect(loan.status).toBe('closed');
     expect(loan.schedule.map((item: Instalment) => item.status)).toEqual(['paid', 'paid', 'paid']);
+  });
+
+  describe('correcting loans that already exist', () => {
+    /** Rewrites a new loan the way the old code stored it: every instalment the same. */
+    async function oldLoan(principal: number) {
+      const borrower = await createUserWithWallet(50_000);
+      const { id, schedule } = (await apply(borrower.token, principal)).body.data;
+      const [first] = schedule;
+      const old = schedule.map((item: Instalment) => ({
+        ...item,
+        amount: first.amount,
+        principal: first.principal,
+        interest: first.interest,
+      }));
+      await db('loans').where({ id }).update({ schedule: JSON.stringify(old) });
+      return { ...borrower, id: id as number, first: first as Instalment };
+    }
+
+    const load = async (id: number) => db('loans').where({ id }).first();
+
+    it.each([10_000, 20_000])('corrects a loan of %d that is partly repaid, so it can be finished', async (principal) => {
+      const { id, token, first } = await oldLoan(principal);
+      await repay(token, id, first.amount + 100);
+      const before = await load(id);
+
+      await correctLoans(db);
+      const after = await load(id);
+      expect(sum(after.schedule, 'amount')).toBe(toKobo(after.total_repayable));
+      expect(sum(after.schedule, 'principal')).toBe(toKobo(after.principal));
+      expect(sum(after.schedule, 'interest')).toBe(toKobo(after.interest));
+      expect(after.schedule.slice(0, 2)).toEqual(before.schedule.slice(0, 2));
+      expect(after.amount_paid).toBe(before.amount_paid);
+
+      await correctLoans(db);
+      expect((await load(id)).schedule).toEqual(after.schedule);
+
+      const { loan } = (await repay(token, id, Number((after.total_repayable - after.amount_paid).toFixed(2)))).body.data;
+      expect(loan.status).toBe('closed');
+      expect(loan.schedule.every((item: Instalment) => item.status === 'paid')).toBe(true);
+    });
+
+    it('leaves closed loans and larger differences alone', async () => {
+      const closed = await oldLoan(10_000);
+      await db('loans').where({ id: closed.id }).update({ status: 'closed' });
+      const odd = await oldLoan(20_000);
+      await db('loans').where({ id: odd.id }).update({ total_repayable: 23_500 });
+      const before = [await load(closed.id), await load(odd.id)];
+
+      await correctLoans(db);
+
+      expect([await load(closed.id), await load(odd.id)]).toEqual(before);
+    });
   });
 });

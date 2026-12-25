@@ -168,3 +168,25 @@ WHERE status <> 'closed'
 3. Instalments collected from a salary on their due date. The borrower owed the money, so nothing is returned.
 
 **Tests.** `api/tests/integration/lagos-due-dates.test.ts`.
+
+## LP-103: instalments that do not add up to the total repayable
+
+**Root cause.** `buildRepaymentSchedule` rounded one instalment and repeated it, so the schedule could be up to 2 kobo off the total. A borrower who paid every instalment as shown was left with a kobo owed on a loan that never closed and blocked a new one, or had the last payment refused as an overpayment.
+
+**Fix.** Every instalment but the last is still rounded half up; the last takes the remainder. The principal and interest inside each instalment are split the same way and add up too, which late fees will depend on.
+
+**Why not the obvious alternative.** Closing a loan when only a kobo is left would hide the symptom, and the schedule would still not match the total. The last instalment takes the difference, not the first, so borrowers who are already repaying keep the payments they were promised.
+
+**Data in production.** Schedules already stored are wrong too: 1,161 open and 327 closed loans in the seed. `20261225130000_contract_correct_last_instalments` corrects the last unpaid instalment of each open loan. No money moves and `total_repayable` does not change. It is a contract migration because the previous API version keeps creating wrong schedules until it is drained. It locks one loan at a time, can be run again safely, and skips any loan that is off by more than rounding can explain. Closed loans owe nothing and are left as they are.
+
+Loans whose instalments are all paid but which still owe a kobo are not touched. The seed has none. Find them with the query below; I would have finance write off the difference and close them.
+
+```sql
+SELECT id, user_id, total_repayable - amount_paid AS still_owed
+FROM loans
+WHERE status <> 'closed'
+  AND next_due_date IS NULL
+  AND amount_paid < total_repayable;
+```
+
+**Tests.** `api/tests/integration/schedule-totals.test.ts`.
