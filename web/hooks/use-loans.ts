@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAttemptKey } from '@/hooks/use-attempt-key';
 import { api } from '@/lib/api-client';
 import type { LoanDetail, LoanSummary } from '@/lib/types';
 
@@ -36,17 +37,21 @@ export function useApplyForLoan() {
 
 export function useRepayLoan(loanId: number) {
   const queryClient = useQueryClient();
+  const attempt = useAttemptKey();
   return useMutation({
     mutationFn: async (amount: number) =>
       (
         await api.post<{ data: { reference: string; amount: number; loan: LoanDetail } }>(
           `/loans/${loanId}/repayments`,
           { amount },
+          { headers: { 'Idempotency-Key': attempt.keyFor({ loanId, amount }) }, retries: 2 },
         )
       ).data,
+    ...attempt.retryInProgress,
     onSuccess: (result) => queryClient.setQueryData(loanKey(loanId), result.loan),
     // After a failure too: if the connection dropped, the money may already have moved.
-    onSettled: () => {
+    onSettled: (_result, error) => {
+      attempt.settled(error);
       for (const queryKey of [loanKey(loanId), ['loans'], ['wallet'], ['transactions']]) {
         void queryClient.invalidateQueries({ queryKey });
       }

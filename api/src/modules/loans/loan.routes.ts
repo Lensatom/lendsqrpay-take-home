@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { authenticate, requireUser } from '../../middleware/authenticate';
 import { rateLimit } from '../../middleware/rate-limit';
 import { input, validate } from '../../middleware/validate';
-import { repayLoan } from '../repayments/repayment.service';
+import { respondOnce } from '../idempotency/respond-once';
+import { repayLoan, type RepaymentReceipt } from '../repayments/repayment.service';
 import { applyForLoanSchema, loanIdParamsSchema, repaymentSchema } from './loan.schemas';
 import * as loanService from './loan.service';
 
@@ -35,7 +36,13 @@ loanRouter.post(
   validate('body', repaymentSchema),
   async (req, res) => {
     const { id } = input(req, 'params', loanIdParamsSchema);
-    const result = await repayLoan(requireUser(req), id, input(req, 'body', repaymentSchema));
-    res.status(201).json({ data: result });
+    const user = requireUser(req);
+    const body = input(req, 'body', repaymentSchema);
+    // Optional, because mobile version 3 does not send a key.
+    if (req.header('idempotency-key') === undefined) {
+      res.status(201).json({ data: await repayLoan(user, id, body) });
+      return;
+    }
+    await respondOnce<RepaymentReceipt>(req, res, { repayLoan: id, ...body }, (save) => repayLoan(user, id, body, save));
   },
 );

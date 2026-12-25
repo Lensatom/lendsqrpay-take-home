@@ -11,11 +11,4 @@ export const createTransferSchema = z.object({
   narration: z.string().trim().max(200).optional(),
 });
 
-export const idempotencyKeySchema = z
-  .string()
-  .trim()
-  .min(8)
-  .max(100)
-  .regex(/^[\w-]+$/, 'Idempotency-Key may only contain letters, digits, underscores and hyphens');
-
 export type CreateTransferInput = z.infer<typeof createTransferSchema>;

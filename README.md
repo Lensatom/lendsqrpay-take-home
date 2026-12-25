@@ -122,7 +122,7 @@ These are rules the rest of the business relies on. Changes must keep them true.
 
 **Money.** Amounts at the API boundary are NGN with at most 2 decimal places. Any amount we compute (fees, interest, instalments, splits) rounds half up to the nearest kobo. For every wallet, the balance equals the sum of its ledger entries at all times.
 
-**Idempotency.** `POST /wallet/transfers` takes an `Idempotency-Key` header. For 24 hours, a request with the same key and the same body gets the same status and body as the first response, including 4xx errors. The same key with a different body gets `422 IDEMPOTENCY_KEY_REUSED`. While the first request is still being processed, a repeat gets `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`. 5xx responses are not stored.
+**Idempotency.** `POST /wallet/transfers` takes an `Idempotency-Key` header. For 24 hours, a request with the same key and the same body gets the same status and body as the first response, including 4xx errors. The same key with a different body gets `422 IDEMPOTENCY_KEY_REUSED`. While the first request is still being processed, a repeat gets `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`. 5xx responses are not stored. `POST /loans/:id/repayments` follows the same rules when the header is sent; there it is optional, because older clients do not send it.
 
 **Mobile compatibility.** Version 3 of the mobile app is in the stores and cannot be updated for six weeks. It calls `GET /wallet/transactions?page=&limit=` and reads `data[]` and `meta { page, limit, total, pages }`. That request and response shape must keep working.
 
@@ -148,7 +148,7 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `GET` | `/loans` | The borrower's loans |
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |
 | `GET` | `/loans/:id` | Loan with its repayment schedule |
-| `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet |
+| `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet. Optional `Idempotency-Key` header |
 | `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded |
 | `GET` | `/health/live`, `/health/ready` | Probes |
 

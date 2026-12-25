@@ -67,7 +67,19 @@ export async function settleLoan(
   return reference;
 }
 
-export async function repayLoan(user: AuthenticatedUser, loanId: number, input: RepaymentInput) {
+export interface RepaymentReceipt {
+  reference: string;
+  amount: number;
+  loan: ReturnType<typeof presentLoanDetail>;
+}
+
+/** `beforeCommit` runs in the repayment's transaction; if it throws, no money moves. It may run again after a deadlock. */
+export async function repayLoan(
+  user: AuthenticatedUser,
+  loanId: number,
+  input: RepaymentInput,
+  beforeCommit?: (receipt: RepaymentReceipt, trx: Knex.Transaction) => Promise<void>,
+): Promise<RepaymentReceipt> {
   return withTransaction(async (trx) => {
     const ownLoan = () => trx<LoanRow>('loans').where({ id: loanId, user_id: user.id });
     const found = await ownLoan().first('wallet_id');
@@ -98,6 +110,8 @@ export async function repayLoan(user: AuthenticatedUser, loanId: number, input: 
 
     const reference = await settleLoan(trx, loan, wallet, input.amount, 'manual');
     const updated = await trx<LoanRow>('loans').where({ id: loan.id }).first();
-    return { reference, amount: input.amount, loan: presentLoanDetail(updated as LoanRow) };
+    const receipt = { reference, amount: input.amount, loan: presentLoanDetail(updated as LoanRow) };
+    await beforeCommit?.(receipt, trx);
+    return receipt;
   });
 }
