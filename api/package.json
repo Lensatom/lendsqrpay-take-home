@@ -21,6 +21,7 @@
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
+    "measure:auto-repay": "DB_NAME=lendsqrpay_test tsx tests/measure/auto-repay.ts",
     "job": "tsx src/jobs/run.ts",
     "job:prod": "node dist/jobs/run.js"
   },

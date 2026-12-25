@@ -53,7 +53,9 @@ Every charge is one row in `late_fee_charges`: loan, instalment, Lagos day, unpa
 
 1. **Start.** At each slot, a worker records one attempt for each loan with Auto-repay on and something due, and commits. A unique key on (loan, slot) lets only one worker create it.
 2. **Collect.** One transaction locks the wallet, the loan and the attempt, in that order. It continues only if the attempt is still unfinished. It works out again what is due, takes that or the wallet balance, whichever is less, and writes the ledger entry, the repayment, the loan, the attempt's result and the notification together.
-3. **Recover.** A crash in step 2 rolls everything back and leaves the attempt unfinished, so any worker can repeat it. If two workers try, the second waits for the lock, finds the attempt finished and stops.
+3. **Recover.** A crash in step 2 rolls everything back and leaves the attempt unfinished, so any worker can repeat it once its 15-second lease ends. The lease only saves wasted work. If two workers try anyway, the second waits for the lock, finds the attempt finished and stops.
+
+After five interrupted tries, the attempt is recorded as `failed` and the next slot carries on.
 
 Manual repayments and salary credits take the same locks, so whichever comes second sees what the first one paid.
 
@@ -63,6 +65,19 @@ Manual repayments and salary credits take the same locks, so whichever comes sec
 - **Amount:** every instalment due by the day of the slot, with late fees, oldest first. An attempt delayed past midnight keeps its own day, so it never takes an instalment that became due since.
 - **Turning it off** stops every attempt that has not been recorded in step 1. A recorded one finishes.
 - **Rollout:** new tables only, so the previous version is unaffected. With `AUTO_REPAY_ENABLED` unset, the endpoints answer 404 and workers collect nothing.
+
+## Measured
+
+`npm run measure:auto-repay` gives 20,000 loans an instalment due at 08:00 and starts two worker processes. A third of the way through it kills one with `SIGKILL` while it holds unfinished attempts, and starts a replacement.
+
+| | Result |
+| --- | --- |
+| Time for 20,000 attempts | **23.5 s** (849 a second); the limit is 15 minutes |
+| Attempts the killed worker left unfinished | 9, all finished by another worker |
+| Loans charged twice or missed | 0 |
+| Wallets that differ from the ledger | 0 |
+
+This was on an M1 Pro laptop, with MySQL and both workers in Docker (10 CPUs, 8 GB). A hosted database with slower storage will take longer.
 
 ## Before rolling out to all 40,000 borrowers
 

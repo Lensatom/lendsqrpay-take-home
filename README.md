@@ -60,6 +60,12 @@ make test
 
 or, from each package, `npm test`. API tests run against a real MySQL database named `lendsqrpay_test`, which the test setup migrates automatically. The web package uses Vitest with Testing Library.
 
+To measure Auto-repay's 08:00 run with 20,000 due instalments (this erases `lendsqrpay_test`, so do not run it alongside the tests):
+
+```bash
+docker compose exec -e DB_HOST=mysql api npm run measure:auto-repay
+```
+
 ## Sample data
 
 The seed script (`api/src/db/seeds`) builds a deterministic snapshot shaped like production:
@@ -78,7 +84,7 @@ Production holds roughly 50 million ledger rows, so local timings are much small
 api/src
 ├── app.ts                  Express app: middleware, routers, error handling
 ├── server.ts               HTTP entry point with graceful shutdown
-├── worker.ts               Background worker (overdue sweep, late fees)
+├── worker.ts               Background worker (overdue sweep, late fees, Auto-repay)
 ├── config/                 Environment parsing with zod
 ├── db/                     Knex and Redis clients, migrations, seed
 ├── integrations/adjutor/   Karma blacklist client
@@ -92,6 +98,8 @@ api/src
     ├── idempotency/        Stored responses for retried requests
     ├── loans/              Applications, schedules, loan views
     ├── repayments/         Manual repayments
+    ├── auto-repay/         Collecting instalments from the wallet when they are due
+    ├── notifications/      In-app messages
     ├── webhooks/           Funding notifications from the collections provider
     └── health/             Liveness and readiness
 ```
@@ -136,6 +144,8 @@ These are rules the rest of the business relies on. Changes must keep them true.
 
 **Late fees.** An overdue instalment is charged 0.5% of its unpaid principal for each Lagos day after its due date, up to 20% of the instalment. Repayments settle the oldest instalment first and, within it, late fees, then interest, then principal. In the database, `loans.total_repayable` and each instalment's `amount` include the fees charged so far; the API returns them without fees. `late_fee_charges` holds one row per instalment per day. See `DESIGN.md`.
 
+**Auto-repay.** Off unless `AUTO_REPAY_ENABLED=true`, which must be set for both the API and the worker. When it is off, its three endpoints answer 404 and nothing is collected. When it is on, `GET /loans/:id` also returns `autoRepay`, and the worker looks for due attempts every 2 seconds (`AUTO_REPAY_POLL_MS`). `auto_repay_settings` holds each loan's switch and next attempt, and `auto_repay_attempts` one row per loan and slot. Email and SMS are a stub behind `MessageChannel`. To try it locally, run `AUTO_REPAY_ENABLED=true docker compose up -d api worker`.
+
 ## API reference
 
 All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorization: Bearer <token>`. Errors look like `{ "error": { "code", "message", "details?", "requestId" } }`.
@@ -151,6 +161,9 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |
 | `GET` | `/loans/:id` | Loan with its repayment schedule. Each instalment has `lateFee`, `lateFeePaid`, `interestPaid`, `principalPaid` and `outstanding` |
 | `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet. Optional `Idempotency-Key` header |
+| `PUT` | `/loans/:id/auto-repay` | `{ enabled }`. Returns `enabled` and `nextAttempt` (`at`, `amount`) or `null` |
+| `GET` | `/loans/:id/auto-repay/attempts` | Finished attempts, newest first |
+| `GET` | `/notifications` | The borrower's 100 newest messages, newest first |
 | `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded |
 | `GET` | `/health/live`, `/health/ready` | Probes |
 
