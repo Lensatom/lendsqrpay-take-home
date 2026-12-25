@@ -12,12 +12,15 @@ function isDeadlock(error: unknown): boolean {
  * Runs `work` in a transaction and runs it again if MySQL cancels it to break a deadlock. The cancelled
  * attempt is fully rolled back, so `work` must have no effects outside `trx`.
  *
- * Lock order for every transaction: wallets by ascending id, then loans.
+ * Lock order for every transaction: wallets by ascending id, then loans, then auto-repay attempts and settings.
  */
-export async function withTransaction<T>(work: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  work: (trx: Knex.Transaction) => Promise<T>,
+  options?: Knex.TransactionConfig,
+): Promise<T> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await db.transaction(work);
+      return await db.transaction(work, options);
     } catch (error) {
       if (!isDeadlock(error) || attempt >= MAX_ATTEMPTS) {
         throw error;

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAttemptKey } from '@/hooks/use-attempt-key';
+import { autoRepayInterval } from '@/hooks/use-auto-repay';
 import { api } from '@/lib/api-client';
 import type { LoanDetail, LoanSummary } from '@/lib/types';
 
@@ -19,6 +20,8 @@ export function useLoan(loanId: number) {
     queryKey: loanKey(loanId),
     queryFn: async ({ signal }) => (await api.get<{ data: LoanDetail }>(`/loans/${loanId}`, { signal })).data,
     staleTime: 0,
+    // An attempt can start at any slot, so keep looking while Auto-repay is on, and closely during an attempt.
+    refetchInterval: ({ state }) => autoRepayInterval(state.data?.autoRepay),
   });
 }
 
@@ -48,7 +51,9 @@ export function useRepayLoan(loanId: number) {
         )
       ).data,
     ...attempt.retryInProgress,
-    onSuccess: (result) => queryClient.setQueryData(loanKey(loanId), result.loan),
+    onSuccess: (result) =>
+      // The answer to a repayment has no Auto-repay details, so keep the ones on screen until the refresh.
+      queryClient.setQueryData<LoanDetail>(loanKey(loanId), (current) => ({ ...current, ...result.loan })),
     // After a failure too: if the connection dropped, the money may already have moved.
     onSettled: (_result, error) => {
       attempt.settled(error);

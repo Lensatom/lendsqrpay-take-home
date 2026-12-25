@@ -5,6 +5,7 @@ import { checkKarma } from '../../integrations/adjutor/karma.client';
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
+import { describeAutoRepay } from '../auto-repay/auto-repay.service';
 import type { AuthenticatedUser, UserRow } from '../auth/auth.types';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import { creditWallet, lockWalletById } from '../wallets/wallet.repository';
@@ -24,7 +25,10 @@ export async function getLoan(user: AuthenticatedUser, loanId: number) {
   if (!loan) {
     throw new NotFoundError('Loan');
   }
-  return presentLoanDetail(loan);
+  return {
+    ...presentLoanDetail(loan),
+    ...(config.autoRepay.enabled ? { autoRepay: await describeAutoRepay(loan) } : {}),
+  };
 }
 
 async function assertNoOpenLoan(userId: number, conn: Executor): Promise<void> {

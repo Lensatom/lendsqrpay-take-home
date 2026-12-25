@@ -72,6 +72,42 @@ export interface LoanDetail extends LoanSummary {
   interest: number;
   closedAt: string | null;
   schedule: Instalment[];
+  /** Missing when the feature is off. */
+  autoRepay?: AutoRepay;
+}
+
+export interface NextAttempt {
+  at: string;
+  amount: number;
+}
+
+export interface AttemptInProgress {
+  scheduledAt: string;
+  amount: number;
+}
+
+export interface AutoRepay {
+  enabled: boolean;
+  nextAttempt: NextAttempt | null;
+  nextAttemptIfEnabled: NextAttempt | null;
+  inProgress: AttemptInProgress | null;
+}
+
+export interface AutoRepayAttempt {
+  id: number;
+  scheduledAt: string;
+  amountAttempted: number;
+  amountCollected: number;
+  result: 'collected' | 'partial' | 'nothing_collected' | 'failed';
+  reason: string | null;
+}
+
+export interface AppNotification {
+  id: number;
+  title: string;
+  message: string;
+  loanId: number | null;
+  createdAt: string;
 }
 
 export interface TransferReceipt {

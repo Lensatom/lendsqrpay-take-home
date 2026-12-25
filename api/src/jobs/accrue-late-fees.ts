@@ -1,10 +1,10 @@
 import { db } from '../db/knex';
 import { withTransaction } from '../db/transaction';
-import { clock } from '../lib/clock';
 import { businessDate } from '../lib/dates';
 import { logger } from '../lib/logger';
 import { roundMoney } from '../lib/money';
-import { chargeLateFees, LATE_FEE_RULE } from '../modules/loans/late-fees';
+import { bringLateFeesUpToDate } from '../modules/loans/late-fee.service';
+import { chargeLateFees } from '../modules/loans/late-fees';
 import { parseSchedule } from '../modules/loans/loan.presenter';
 import type { LoanRow } from '../modules/loans/loan.types';
 
@@ -58,36 +58,9 @@ export async function accrueLateFees() {
 function chargeLoan(loanId: number, today: string) {
   return withTransaction(async (trx) => {
     const loan = await trx<LoanRow>('loans').where({ id: loanId }).forUpdate().first();
-    if (!loan || loan.status === 'closed') {
+    if (!loan) {
       return [];
     }
-    const { schedule, charges } = chargeLateFees(parseSchedule(loan.schedule), today);
-    if (charges.length === 0) {
-      return [];
-    }
-
-    const createdAt = clock.now();
-    await trx('late_fee_charges').insert(
-      charges.map((charge) => ({
-        loan_id: loan.id,
-        loan_reference: loan.reference,
-        instalment_number: charge.instalmentNumber,
-        fee_date: charge.day,
-        unpaid_principal: charge.unpaidPrincipal,
-        daily_rate: LATE_FEE_RULE.dailyRate,
-        fee_limit: charge.limit,
-        amount: charge.amount,
-        rule_version: LATE_FEE_RULE.version,
-        created_at: createdAt,
-      })),
-    );
-    await trx('loans')
-      .where({ id: loan.id })
-      .update({
-        schedule: JSON.stringify(schedule),
-        // The previous API version reads what is owed from this column, so fees are added to it.
-        total_repayable: charges.reduce((total, charge) => roundMoney(total + charge.amount), loan.total_repayable),
-      });
-    return charges;
+    return (await bringLateFeesUpToDate(trx, loan, today)).charges;
   });
 }

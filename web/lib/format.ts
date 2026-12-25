@@ -20,6 +20,16 @@ const dateTimeFormatter = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Africa/Lagos',
 });
 
+const timeFormatter = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Africa/Lagos',
+});
+
+export function formatTime(value: string | Date): string {
+  return timeFormatter.format(new Date(value));
+}
+
 export function formatNaira(amount: number): string {
   return naira.format(amount);
 }
