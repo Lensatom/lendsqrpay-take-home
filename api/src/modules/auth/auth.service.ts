@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import { db } from '../../db/knex';
 import { checkKarma } from '../../integrations/adjutor/karma.client';
+import { clock } from '../../lib/clock';
 import { ConflictError, ForbiddenError, UnauthorizedError } from '../../lib/errors';
 import { generateAccountNumber } from '../../lib/ids';
 import { logger } from '../../lib/logger';
@@ -15,13 +16,17 @@ export interface SessionPayload {
   user: { id: number; firstName: string; lastName: string; email: string; walletId: number; accountNumber: string };
 }
 
+function userExistsError(): ConflictError {
+  return new ConflictError('USER_EXISTS', 'An account with this email or phone already exists');
+}
+
 export async function signup(input: SignupInput): Promise<SessionPayload> {
   const existing = await db<UserRow>('users')
     .where('email', input.email)
     .orWhere('phone', input.phone)
     .first('id');
   if (existing) {
-    throw new ConflictError('USER_EXISTS', 'An account with this email or phone already exists');
+    throw userExistsError();
   }
 
   const [byEmail, byPhone] = await Promise.all([checkKarma(input.email), checkKarma(input.phone)]);
@@ -32,16 +37,26 @@ export async function signup(input: SignupInput): Promise<SessionPayload> {
 
   const passwordHash = await bcrypt.hash(input.password, PASSWORD_COST);
 
+  const createdAt = clock.now();
   const created = await db.transaction(async (trx) => {
-    const [userId] = await trx('users').insert({
+    const insertUser = trx('users').insert({
       first_name: input.firstName,
       last_name: input.lastName,
       email: input.email,
       phone: input.phone,
       password_hash: passwordHash,
+      created_at: createdAt,
+    });
+    // Another signup with the same email or phone may have finished since the check above.
+    const [userId] = await insertUser.catch((error: { code?: string }) => {
+      throw error.code === 'ER_DUP_ENTRY' ? userExistsError() : error;
     });
     const accountNumber = generateAccountNumber();
-    const [walletId] = await trx('wallets').insert({ user_id: userId, account_number: accountNumber });
+    const [walletId] = await trx('wallets').insert({
+      user_id: userId,
+      account_number: accountNumber,
+      created_at: createdAt,
+    });
     return { userId: Number(userId), walletId: Number(walletId), accountNumber };
   });
 

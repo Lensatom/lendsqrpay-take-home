@@ -61,6 +61,7 @@ export async function createTransfer(
 
     const reference = generateReference('TRF');
     const balanceAfter = roundMoney(sender.balance - totalDebit);
+    const createdAt = clock.now();
 
     await creditWallet(receiver.id, input.amount, trx);
     await setWalletBalance(sender.id, balanceAfter, trx);
@@ -106,6 +107,7 @@ export async function createTransfer(
       fee,
       narration,
       status: 'completed',
+      created_at: createdAt,
     });
 
     const receipt: TransferReceipt = {
@@ -116,7 +118,7 @@ export async function createTransfer(
       recipient: { accountNumber: receiver.account_number },
       narration,
       balanceAfter,
-      createdAt: clock.now().toISOString(),
+      createdAt: createdAt.toISOString(),
     };
     await beforeCommit(receipt, trx);
     return receipt;

@@ -43,7 +43,14 @@ export async function settleLoan(
     ],
     trx,
   );
-  await trx('repayments').insert({ reference, loan_id: loan.id, wallet_id: wallet.id, amount, source });
+  await trx('repayments').insert({
+    reference,
+    loan_id: loan.id,
+    wallet_id: wallet.id,
+    amount,
+    source,
+    created_at: paidAt,
+  });
 
   const caughtUp = loan.status === 'overdue' && upcoming !== null && !isPastDue(upcoming, paidAt);
   const status = fullyRepaid ? 'closed' : caughtUp ? 'active' : loan.status;
