@@ -206,3 +206,15 @@ WHERE status <> 'closed'
 **Data in production.** None corrupted.
 
 **Tests.** `api/tests/integration/transaction-history.test.ts` checks the query plans and the number of queries, not timings.
+
+## LP-107: the dashboard shows an old balance or another loan
+
+**Root cause.** The web app cached every loan under the same key (`['loan']`), so opening one loan showed whichever was loaded last until the right one arrived. After a repayment nothing in the cache was refreshed, and the wallet counts as fresh for 60 seconds. The API and database were correct.
+
+**Fix.** Each loan has its own cache key. A repayment refreshes the loan, the list of loans, the wallet and the transactions. This also happens when the request fails, because the money may have moved before the connection dropped. The amount box changes to what is left of the instalment.
+
+**Why not the obvious alternative.** Reloading the page after a repayment would hide the old balance, but loans would still share a key. Turning the cache off would make every page load from scratch.
+
+**Data in production.** Nothing stored was wrong. A borrower with two open loans (LP-108) could be shown one and repay the other. The money still reduced their own debt, and the records cannot show what they intended, so support should handle any complaint individually.
+
+**Tests.** `web/tests/loan-repayment.test.tsx`.

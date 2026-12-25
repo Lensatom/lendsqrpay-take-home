@@ -15,7 +15,14 @@ export function RepayForm({ loan }: { loan: LoanDetail }) {
   const nextInstalment = loan.schedule.find((instalment) => instalment.status !== 'paid');
   const suggested = nextInstalment ? nextInstalment.amount - nextInstalment.amountPaid : loan.outstanding;
   const [amount, setAmount] = useState(suggested.toFixed(2));
+  const [amountPaid, setAmountPaid] = useState(loan.amountPaid);
   const [error, setError] = useState<string>();
+
+  // Something was paid, here or from a salary, so the amount in the box is out of date.
+  if (loan.amountPaid !== amountPaid) {
+    setAmountPaid(loan.amountPaid);
+    setAmount(suggested.toFixed(2));
+  }
 
   const submit = (event: React.FormEvent) => {
     event.preventDefault();

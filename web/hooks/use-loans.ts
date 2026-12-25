@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api-client';
 import type { LoanDetail, LoanSummary } from '@/lib/types';
 
+const loanKey = (loanId: number) => ['loan', loanId] as const;
+
 export function useLoans() {
   return useQuery({
     queryKey: ['loans'],
@@ -13,7 +15,7 @@ export function useLoans() {
 
 export function useLoan(loanId: number) {
   return useQuery({
-    queryKey: ['loan'],
+    queryKey: loanKey(loanId),
     queryFn: async ({ signal }) => (await api.get<{ data: LoanDetail }>(`/loans/${loanId}`, { signal })).data,
     staleTime: 0,
   });
@@ -33,6 +35,7 @@ export function useApplyForLoan() {
 }
 
 export function useRepayLoan(loanId: number) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (amount: number) =>
       (
@@ -41,5 +44,12 @@ export function useRepayLoan(loanId: number) {
           { amount },
         )
       ).data,
+    onSuccess: (result) => queryClient.setQueryData(loanKey(loanId), result.loan),
+    // After a failure too: if the connection dropped, the money may already have moved.
+    onSettled: () => {
+      for (const queryKey of [loanKey(loanId), ['loans'], ['wallet'], ['transactions']]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    },
   });
 }
