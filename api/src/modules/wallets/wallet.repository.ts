@@ -43,13 +43,21 @@ export async function setWalletBalance(id: number, balance: number, conn: Execut
   await conn('wallets').where({ id }).update({ balance });
 }
 
-export function findWalletOwner(walletId: number, conn: Executor = db) {
-  return conn('wallets as w')
+export interface WalletOwner {
+  wallet_id: number;
+  first_name: string;
+  last_name: string;
+  account_number: string;
+}
+
+/** Looks up any number of wallets in one query. */
+export async function findWalletOwners(walletIds: number[], conn: Executor = db): Promise<Map<number, WalletOwner>> {
+  if (walletIds.length === 0) {
+    return new Map();
+  }
+  const owners: WalletOwner[] = await conn('wallets as w')
     .join('users as u', 'u.id', 'w.user_id')
-    .where('w.id', walletId)
-    .first<{ first_name: string; last_name: string; account_number: string } | undefined>(
-      'u.first_name',
-      'u.last_name',
-      'w.account_number',
-    );
+    .whereIn('w.id', [...new Set(walletIds)])
+    .select('w.id as wallet_id', 'u.first_name', 'u.last_name', 'w.account_number');
+  return new Map(owners.map((owner) => [owner.wallet_id, owner]));
 }

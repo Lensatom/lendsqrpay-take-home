@@ -1,7 +1,7 @@
 import { NotFoundError } from '../../lib/errors';
 import type { AuthenticatedUser } from '../auth/auth.types';
 import { listLedgerEntries } from './ledger.repository';
-import { findWalletById, findWalletOwner } from './wallet.repository';
+import { findWalletById, findWalletOwners } from './wallet.repository';
 import type { TransactionsQuery } from './wallet.schemas';
 
 export async function getWalletSummary(user: AuthenticatedUser) {
@@ -9,7 +9,7 @@ export async function getWalletSummary(user: AuthenticatedUser) {
   if (!wallet) {
     throw new NotFoundError('Wallet');
   }
-  const owner = await findWalletOwner(wallet.id);
+  const owner = (await findWalletOwners([wallet.id])).get(wallet.id);
   return {
     id: wallet.id,
     accountNumber: wallet.account_number,
@@ -32,10 +32,10 @@ export async function getWalletTransactions(user: AuthenticatedUser, query: Tran
     sort: query.sort,
   });
 
-  const items = [];
-  for (const row of rows) {
-    const counterparty = row.counterparty_wallet_id ? await findWalletOwner(row.counterparty_wallet_id) : undefined;
-    items.push({
+  const owners = await findWalletOwners(rows.flatMap((row) => row.counterparty_wallet_id ?? []));
+  const items = rows.map((row) => {
+    const counterparty = owners.get(row.counterparty_wallet_id ?? 0);
+    return {
       id: row.id,
       direction: row.direction,
       amount: row.amount,
@@ -46,8 +46,8 @@ export async function getWalletTransactions(user: AuthenticatedUser, query: Tran
         ? { name: `${counterparty.first_name} ${counterparty.last_name}`, accountNumber: counterparty.account_number }
         : null,
       createdAt: row.created_at,
-    });
-  }
+    };
+  });
 
   return {
     items,

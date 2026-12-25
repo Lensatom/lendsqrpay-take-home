@@ -190,3 +190,19 @@ WHERE status <> 'closed'
 ```
 
 **Tests.** `api/tests/integration/schedule-totals.test.ts`.
+
+## LP-105: slow transaction history
+
+**Root cause.** `ledger_entries` had no index on `wallet_id`, so every request scanned the whole ledger twice, once for the page and once for the count. The other party's name was then looked up with one query per transaction, up to 100 per page.
+
+**Fix.** An index on `(wallet_id, created_at)` finds a wallet's entries already in order, and all names on a page come from one query. The request and response used by mobile version 3 are unchanged.
+
+**Why not the obvious alternative.** Caching would show stale history after a transfer and leave the first load slow. A longer timeout would only hide the load on the database. Cursor paging would be faster still on very deep pages, but mobile version 3 needs `page`, `total` and `pages`.
+
+**Measured** on a temporary table of 3.2 million rows, for a wallet with 833 entries: the page query went from 0.7 s to under 0.01 s, page 41 from 0.7 s to 0.01 s, and the count from 0.5 s to under 0.01 s.
+
+**Deploying.** Run the migration before the new code; it speeds up the previous version too. Writes continue during the build (`LOCK=NONE`): with 4 clients writing to the 3.2 million row table, the slowest write took 40 ms. If a long transaction holds the table, the migration gives up after 5 seconds and can be run again. Production has about 50 million rows, so expect a longer build: run it at a quiet time, and check free disk space and replica lag first.
+
+**Data in production.** None corrupted.
+
+**Tests.** `api/tests/integration/transaction-history.test.ts` checks the query plans and the number of queries, not timings.
