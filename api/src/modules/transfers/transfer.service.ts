@@ -1,3 +1,4 @@
+import type { Knex } from 'knex';
 import { db } from '../../db/knex';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
@@ -25,7 +26,12 @@ export interface TransferReceipt {
   createdAt: string;
 }
 
-export async function createTransfer(user: AuthenticatedUser, input: CreateTransferInput): Promise<TransferReceipt> {
+/** `beforeCommit` runs in the transfer's transaction; if it throws, no money moves. */
+export async function createTransfer(
+  user: AuthenticatedUser,
+  input: CreateTransferInput,
+  beforeCommit: (receipt: TransferReceipt, trx: Knex.Transaction) => Promise<void>,
+): Promise<TransferReceipt> {
   const fee = calculateTransferFee(input.amount);
   const narration = input.narration || null;
 
@@ -100,7 +106,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       status: 'completed',
     });
 
-    return {
+    const receipt: TransferReceipt = {
       reference,
       amount: input.amount,
       fee,
@@ -110,5 +116,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       balanceAfter,
       createdAt: clock.now().toISOString(),
     };
+    await beforeCommit(receipt, trx);
+    return receipt;
   });
 }

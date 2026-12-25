@@ -51,3 +51,7 @@ export class TooManyRequestsError extends AppError {
     super(429, 'RATE_LIMITED', 'Too many requests', { retryAfterSeconds });
   }
 }
+
+export function errorBody(error: AppError, requestId: unknown) {
+  return { error: { code: error.code, message: error.message, details: error.details, requestId } };
+}

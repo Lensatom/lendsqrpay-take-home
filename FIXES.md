@@ -44,3 +44,35 @@ On the seed this returns 9 wallets totalling NGN 18,450.00.
 **Data in production.** Not repaired by this change. The ledger is the record of truth and these transfers never completed, so the repair is to lower each balance by `off_by`, one locked wallet at a time, recalculating the difference under the lock. If the customer has already spent the money, the balance would go below zero, which the database forbids; finance should then approve a write-off entry in the ledger instead. Run it after the old version is drained, since the old code can still create new differences.
 
 **Tests.** `api/tests/integration/transfer-ledger.test.ts` and `api/tests/unit/money.test.ts`.
+
+## LP-102: one transfer charged twice
+
+**Root cause.** The route looked up the `Idempotency-Key`, moved the money and only then saved the key, so a second request arriving in between found nothing and paid again. The index on the key was not unique, and the web form could be submitted again while a transfer was in flight.
+
+**Fix.** The key is reserved under a unique index before any money moves, and the final response is saved in the same transaction as the transfer. A repeat gets a 409 while the first request is running, then the stored response, including 4xx. A 5xx releases the key. If the process dies, a retry can take over the reservation after 60 seconds, and the first attempt can then no longer commit. Keys expire after 24 hours. The web form disables its button while sending, keeps its key after a network failure, and uses a new key after a final refusal or a change of details.
+
+**Why not the obvious alternative.** Disabling the button does not help mobile users or network retries. A unique index on the existing columns would fail in production, which already holds repeated keys. The unique index is therefore on a new nullable column, `claim_key`, which old rows and the previous API version leave empty.
+
+**Deploying.** Run the migration before the new code. While both versions serve traffic, simultaneous requests can still pay twice if the old version handles one of them, because it does not reserve keys. This ends when the old version is drained.
+
+**Finding the double payments.** Every row returned is an extra transfer; the first one for each key is legitimate. A key reused more than 24 hours later is a new request under the contract, so check `seconds_after_first` before treating a row as a duplicate.
+
+```sql
+SELECT * FROM (
+  SELECT k.user_id, k.idempotency_key, t.reference, t.sender_wallet_id, t.receiver_wallet_id, t.amount, t.fee,
+         ROW_NUMBER() OVER w AS attempt,
+         TIMESTAMPDIFF(SECOND, FIRST_VALUE(t.created_at) OVER w, t.created_at) AS seconds_after_first
+  FROM idempotency_keys k
+  JOIN transfers t ON t.reference = JSON_UNQUOTE(JSON_EXTRACT(k.response_body, '$.data.reference'))
+  WHERE k.response_status = 201
+  WINDOW w AS (PARTITION BY k.user_id, k.idempotency_key, k.request_hash ORDER BY t.id)
+) payments
+WHERE attempt > 1
+ORDER BY user_id;
+```
+
+On the seed this returns 12 extra transfers: NGN 1,125,000.00 plus NGN 1,200.00 in fees.
+
+**Data in production.** Not repaired by this change. For each extra transfer, add reversing ledger entries and adjust both balances in one transaction: return the amount and fee to the sender and take the amount back from the receiver. Never delete the original rows. If the receiver has spent the money, finance decides who bears the loss.
+
+**Tests.** `api/tests/integration/transfer-idempotency.test.ts`, `api/tests/integration/idempotency-claims.test.ts` and `web/tests/transfer-form.test.tsx`.

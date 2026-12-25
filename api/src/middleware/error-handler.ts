@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { AppError } from '../lib/errors';
+import { AppError, errorBody } from '../lib/errors';
 import { logger } from '../lib/logger';
 
 export function notFoundHandler(req: Request, res: Response): void {
@@ -8,9 +8,7 @@ export function notFoundHandler(req: Request, res: Response): void {
 
 export function errorHandler(error: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (error instanceof AppError) {
-    res.status(error.status).json({
-      error: { code: error.code, message: error.message, details: error.details, requestId: req.id },
-    });
+    res.status(error.status).json(errorBody(error, req.id));
     return;
   }
 
