@@ -51,6 +51,17 @@ describe('auth', () => {
     expect(res.status).toBe(409);
   });
 
+  it('creates one account when signup is tapped twice', async () => {
+    const responses = await Promise.all([
+      request(app).post('/auth/signup').send(signupBody),
+      request(app).post('/auth/signup').send(signupBody),
+    ]);
+
+    expect(responses.map((res) => res.status).sort()).toEqual([201, 409]);
+    expect(responses.find((res) => res.status === 409)?.body.error.code).toBe('USER_EXISTS');
+    expect(await db('wallets').count({ count: '*' }).first()).toEqual({ count: 1 });
+  });
+
   it('logs in with the right password only', async () => {
     await request(app).post('/auth/signup').send(signupBody);
 

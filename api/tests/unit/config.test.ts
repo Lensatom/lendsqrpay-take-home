@@ -44,3 +44,24 @@ describe('LP-106: JWT secret', () => {
     await expect(import('../../src/config')).resolves.toBeDefined();
   });
 });
+
+describe('Funding webhook secret', () => {
+  const loadWebhooks = () => import('../../src/modules/webhooks/webhook.routes');
+
+  beforeEach(() => {
+    vi.resetModules();
+    vi.stubEnv('JWT_SECRET', KEY);
+    vi.stubEnv('PROVIDER_WEBHOOK_SECRET', '');
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(['production', undefined])('is required when NODE_ENV is %s', async (env) => {
+    vi.stubEnv('NODE_ENV', env);
+    await expect(loadWebhooks()).rejects.toThrow(/PROVIDER_WEBHOOK_SECRET/);
+  });
+
+  it('is not required in development', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    await expect(loadWebhooks()).resolves.toBeDefined();
+  });
+});

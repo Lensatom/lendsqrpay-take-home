@@ -56,9 +56,10 @@ function fakeServer() {
     '1': { principal: 60_000, paid: 0, schedule: [1, 2, 3].map((n) => instalment(n, 23_000)) },
     '2': { principal: 20_000, paid: 0, schedule: [1, 2].map((n) => instalment(n, 11_000)) },
   };
-  const state = { balance: 80_000, transactions: [] as object[], repaidLoans: [] as string[] };
+  const state = { balance: 80_000, transactions: [] as object[], repaidLoans: [] as string[], keys: [] as (string | undefined)[] };
   const holds: { path: string; until: Promise<void> }[] = [];
-  let dropNextRepaymentAnswer = false;
+  const answers = new Map<string, string>();
+  let lostAnswers = 0;
 
   const detail = (id: string) => {
     const loan = loans[id] as (typeof loans)[string];
@@ -120,13 +121,23 @@ function fakeServer() {
   vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const path = url.replace('/api/backend', '');
     const isRepayment = init?.method === 'POST';
-    const body = path.startsWith('/wallet/transactions')
-      ? { data: [...state.transactions], meta: { page: 1, limit: 10, total: state.transactions.length, pages: 1 } }
-      : { data: answer(path, init) };
-    const text = JSON.stringify(body);
+    const key = (init?.headers as Record<string, string> | undefined)?.['Idempotency-Key'];
+    const stored = key && answers.get(key);
+    if (isRepayment) {
+      state.keys.push(key);
+    }
+    const body = stored
+      ? null
+      : path.startsWith('/wallet/transactions')
+        ? { data: [...state.transactions], meta: { page: 1, limit: 10, total: state.transactions.length, pages: 1 } }
+        : { data: answer(path, init) };
+    const text = stored || JSON.stringify(body);
+    if (key) {
+      answers.set(key, text);
+    }
     await holds.find((hold) => hold.path === path)?.until;
-    if (isRepayment && dropNextRepaymentAnswer) {
-      dropNextRepaymentAnswer = false;
+    if (isRepayment && lostAnswers > 0) {
+      lostAnswers -= 1;
       throw new TypeError('Failed to fetch');
     }
     return new Response(text, { status: isRepayment ? 201 : 200, headers: { 'Content-Type': 'application/json' } });
@@ -139,7 +150,7 @@ function fakeServer() {
       holds.push({ path, until: new Promise((resolve) => (release = resolve)) });
       return () => act(async () => release());
     },
-    dropNextRepaymentAnswer: () => (dropNextRepaymentAnswer = true),
+    loseAnswers: (count: number) => (lostAnswers = count),
   };
 }
 
@@ -213,10 +224,34 @@ describe('LP-107: the dashboard shows current information', () => {
   it('refreshes when the answer to a repayment is lost, because the money may have moved', async () => {
     await open('/loans/1');
     await title('₦60,000.00 loan');
-    server.dropNextRepaymentAnswer();
+    server.loseAnswers(10);
     repay('5000');
 
+    expect(await screen.findByText('₦64,000.00', undefined, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it('tries again after a lost answer without paying twice', async () => {
+    await open('/loans/1');
+    await title('₦60,000.00 loan');
+    server.loseAnswers(1);
+    repay('5000');
+
+    await waitFor(() => expect(server.state.keys).toHaveLength(2), { timeout: 4000 });
+    expect(server.state.keys[0]).toEqual(expect.any(String));
+    expect(server.state.keys[1]).toBe(server.state.keys[0]);
     expect(await screen.findByText('₦64,000.00')).toBeInTheDocument();
+    expect(server.state.balance).toBe(75_000);
+  });
+
+  it('treats a second repayment of the same amount as a new one', async () => {
+    await open('/loans/1');
+    await title('₦60,000.00 loan');
+    repay('5000');
+    expect(await screen.findByText('₦64,000.00')).toBeInTheDocument();
+    repay('5000');
+
+    expect(await screen.findByText('₦59,000.00')).toBeInTheDocument();
+    expect(server.state.balance).toBe(70_000);
   });
 
   it('does not show the previous loan while the next one loads', async () => {
