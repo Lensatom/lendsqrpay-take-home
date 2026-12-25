@@ -48,6 +48,8 @@ npm ci
 npm run dev                   # http://localhost:3000
 ```
 
+`JWT_SECRET` must be set to a private value unless `NODE_ENV` is explicitly `development` or `test`. Without it the API refuses to start; migrations, jobs and the worker do not need it.
+
 ## Tests
 
 ```bash
@@ -139,7 +141,7 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `POST` | `/auth/signup` | Creates a user and wallet after a Karma blacklist check |
 | `POST` | `/auth/login` | Returns a JWT and the user |
 | `GET` | `/wallet` | Balance and account details |
-| `GET` | `/wallet/transactions` | `page`, `limit`, `sort` query params |
+| `GET` | `/wallet/transactions` | `page`, `limit`, `sort` (`asc` or `desc`) query params |
 | `POST` | `/wallet/transfers` | Requires an `Idempotency-Key` header |
 | `GET` | `/loans` | The borrower's loans |
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |

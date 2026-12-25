@@ -1,6 +1,8 @@
 import jwt, { type SignOptions } from 'jsonwebtoken';
-import { config } from '../../config';
+import { config, requireJwtSecret } from '../../config';
 import type { AuthenticatedUser } from './auth.types';
+
+const jwtSecret = requireJwtSecret();
 
 interface TokenClaims {
   sub: string;
@@ -10,13 +12,13 @@ interface TokenClaims {
 
 export function signAccessToken(user: AuthenticatedUser): string {
   const claims: TokenClaims = { sub: String(user.id), wid: user.walletId, email: user.email };
-  return jwt.sign(claims, config.auth.jwtSecret, {
+  return jwt.sign(claims, jwtSecret, {
     expiresIn: config.auth.jwtExpiresIn as SignOptions['expiresIn'],
     issuer: 'lendsqrpay',
   });
 }
 
 export function verifyAccessToken(token: string): AuthenticatedUser {
-  const claims = jwt.verify(token, config.auth.jwtSecret, { issuer: 'lendsqrpay' }) as TokenClaims;
+  const claims = jwt.verify(token, jwtSecret, { issuer: 'lendsqrpay' }) as TokenClaims;
   return { id: Number(claims.sub), walletId: claims.wid, email: claims.email };
 }

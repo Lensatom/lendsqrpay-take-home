@@ -29,6 +29,8 @@ const schema = z.object({
   OVERDUE_SWEEP_INTERVAL_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
 });
 
+const DEV_JWT_SECRET = 'secret';
+
 const env = schema.parse(process.env);
 
 export const config = {
@@ -48,7 +50,7 @@ export const config = {
   },
   redisUrl: env.REDIS_URL,
   auth: {
-    jwtSecret: env.JWT_SECRET || 'secret',
+    jwtSecret: env.JWT_SECRET || DEV_JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
   },
   adjutor: {
@@ -73,5 +75,15 @@ export const config = {
     overdueSweepIntervalMs: env.OVERDUE_SWEEP_INTERVAL_MS,
   },
 } as const;
+
+// Called where tokens are signed, not at load: migrations, jobs and the worker need no secret.
+// Reads the raw NODE_ENV because the parsed value defaults to development when it is unset.
+export function requireJwtSecret(): string {
+  const isLocal = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  if (!isLocal && config.auth.jwtSecret === DEV_JWT_SECRET) {
+    throw new Error('JWT_SECRET must be set to a private value unless NODE_ENV is development or test');
+  }
+  return config.auth.jwtSecret;
+}
 
 export type AppConfig = typeof config;
