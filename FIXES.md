@@ -218,3 +218,89 @@ WHERE status <> 'closed'
 **Data in production.** Nothing stored was wrong. A borrower with two open loans (LP-108) could be shown one and repay the other. The money still reduced their own debt, and the records cannot show what they intended, so support should handle any complaint individually.
 
 **Tests.** `web/tests/loan-repayment.test.tsx`.
+
+# Problems outside the tickets
+
+Found while fixing the tickets. Each one broke a rule in the README or put money at risk, so they are fixed here too, with failing tests committed first.
+
+## Funding webhook: anyone could credit a wallet
+
+**Root cause.** The README says the provider signs every call, but the API never checked `X-Provider-Signature`. Anyone who could reach `/webhooks/funding` could add money to any wallet. Separately, the API accepts provider references of up to 80 characters while the ledger column held 64, so a longer one always failed and that salary never arrived.
+
+**Fix.** The signature is checked against the raw request body, in constant time, before anything else is read; a wrong or missing one gets a 401. The API refuses to start without `PROVIDER_WEBHOOK_SECRET` unless `NODE_ENV` is explicitly `development` or `test`. In those two, an empty secret means signatures are not checked. `ledger_entries.reference` is widened to 80, a metadata-only change that does not block writes.
+
+**Why not the obvious alternative.** Allowing only the provider's IP addresses breaks when they change and does not prove the message is unaltered. Hashing the parsed JSON again would reject genuine messages that are formatted differently.
+
+**Deploying.** Set `PROVIDER_WEBHOOK_SECRET` first and run the migration before the new code. The previous version accepts unsigned messages until it is drained, so restrict the route to the provider at the network until then.
+
+**Data in production.** The database cannot show which credits were fake. Compare every `funding_events` row with the provider's settlement report, starting with this query's result, which the seed returns nothing for. Reverse a fake credit with a debit entry in the ledger, in one transaction with the balance; never delete the row. Also ask the provider for references longer than 64 characters: those customers were never credited.
+
+```sql
+SELECT l.id, l.wallet_id, l.reference, l.amount, l.created_at
+FROM ledger_entries l
+LEFT JOIN funding_events f ON f.provider_reference = l.reference
+WHERE l.category = 'funding' AND f.id IS NULL;
+```
+
+**Tests.** `api/tests/integration/webhook-signature.test.ts` and `api/tests/unit/config.test.ts`.
+
+## Repayments: a retry was charged twice
+
+**Root cause.** Repayments had no `Idempotency-Key`, so a repayment sent again after a lost connection was a second repayment. This is LP-102 in another place.
+
+**Fix.** Repayments accept the header with the same rules as transfers, through one shared helper (`respond-once.ts`). The dashboard sends a key and retries safely when the connection drops.
+
+**Why not the obvious alternative.** Requiring the header would refuse repayments from mobile version 3. Refusing two equal amounts close together would block genuine repayments. Mobile stays unprotected until it sends a key.
+
+**Data in production.** The money still reduced the borrower's own debt. This lists pairs worth checking if a borrower complains; equal repayments within a minute can be intended:
+
+```sql
+SELECT a.loan_id, a.reference AS first_reference, b.reference AS second_reference, b.amount
+FROM repayments a
+JOIN repayments b ON b.loan_id = a.loan_id AND b.id > a.id AND b.amount = a.amount
+  AND b.source = 'manual' AND a.source = 'manual'
+  AND b.created_at <= a.created_at + INTERVAL 1 MINUTE;
+```
+
+**Tests.** `api/tests/integration/repayment-idempotency.test.ts` and `web/tests/loan-repayment.test.tsx`.
+
+## Records dated by the database
+
+**Root cause.** Ledger entries, transfers, repayments, loans, salary credits and new accounts took `created_at` or `received_at` from the database, although the README says business time comes only from `clock.ts`. With `CLOCK_START` set, histories showed the wrong dates and a transfer's receipt disagreed with its own ledger entry.
+
+**Fix.** These dates are now set from the application clock. `updated_at` is still set by the database, because no business rule reads it.
+
+**Why not the obvious alternative.** Changing the database server's time would affect everything else that uses it.
+
+**Data in production.** None wrong, because `CLOCK_START` is for staging.
+
+**Tests.** `api/tests/integration/app-clock.test.ts`.
+
+## Signup: two taps ended in a 500
+
+**Root cause.** Both requests passed the check for an existing account, and the second then broke the unique rule on `users`.
+
+**Fix.** The second gets the same `409 USER_EXISTS` as any repeated signup. Removing the first check and relying only on the unique rule would call Karma for every repeat.
+
+**Data in production.** None corrupted; the unique rule always prevented a second account.
+
+**Tests.** `api/tests/integration/auth.test.ts`.
+
+# Release check
+
+I restored the original seed, ran all migrations on it and ran the original API and this version against it at the same time. Balances and amounts owed agreed after salary credits and repayments through each, and no new difference between balances and ledger appeared.
+
+Order: set `JWT_SECRET` and `PROVIDER_WEBHOOK_SECRET`; run the migrations; deploy the API, worker and web; drain the previous version; run the `_contract_` migration; then make the data repairs described above.
+
+# Not fixed
+
+All ten tickets are fixed. The old data they left behind is not repaired, because finance or risk should approve moving customers' money: 9 wallet balances (LP-101), 12 double payments (LP-102) and 4 second loans (LP-108) in the seed.
+
+What I would check next, most important first:
+
+1. **Contract migrations in the image.** The production image runs every migration when a container starts, including `_contract_` ones, which the README says must wait. Confirm how the pipeline separates them. The one contract migration here is harmless if it runs early, but it would miss loans the previous version creates afterwards, and Knex will not run it a second time; those would need the same correction in a new migration.
+2. **Salary credits for unknown accounts.** They get a 200, so the provider never retries, and only a log line remains. They should be stored for support to resolve.
+3. **Suspended users.** Suspension is checked only at login, so an existing token works for up to 12 hours.
+4. **Balances against the ledger, every night.** The LP-101 query as a daily alert would have caught that ticket on its first day.
+5. **One open loan per borrower as a database rule**, once the four double loans are settled.
+6. **Smaller ones.** Request bodies over 100 KB get a 500 instead of a 413, and `npm run lint` fails because ESLint is not installed.
