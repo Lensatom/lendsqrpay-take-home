@@ -12,7 +12,7 @@ type Mode = 'ok' | 'slow' | 'hang' | 'drip' | 'error' | 'nonsense';
 // A real HTTP server, so these tests run the real Karma client.
 const karma = vi.hoisted(() => {
   const http = process.getBuiltinModule('node:http');
-  const state = { mode: 'ok' as Mode, blacklist: new Set<string>(), open: new Set<ServerResponse>() };
+  const state = { mode: 'ok' as Mode, blacklist: new Set<string>(), open: new Set<ServerResponse>(), calls: 0 };
   const server = http.createServer((req, res) => {
     const identity = decodeURIComponent(req.url?.split('/').pop() ?? '');
     const answer = () => {
@@ -26,6 +26,7 @@ const karma = vi.hoisted(() => {
         }),
       );
     };
+    state.calls += 1;
     state.open.add(res);
     res.on('close', () => state.open.delete(res));
 
@@ -158,6 +159,16 @@ describe('LP-109: Karma outages', () => {
 
     expect((await apply(borrower.token)).status).toBe(403);
     expect(await walletBalance(borrower.user.walletId)).toBe(0);
+  });
+
+  it('does not ask Karma again for someone who already has a loan', async () => {
+    const borrower = await createUserWithWallet(0);
+    expect((await apply(borrower.token)).status).toBe(201);
+    const calls = karma.state.calls;
+
+    expect((await apply(borrower.token)).status).toBe(409);
+    expect((await apply(borrower.token)).status).toBe(409);
+    expect(karma.state.calls).toBe(calls);
   });
 
   it('does not lend when Karma cannot be reached', async () => {

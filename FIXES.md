@@ -118,3 +118,19 @@ On the seed this returns 4 borrowers (4127, 9154, 16630, 29871). Each has two lo
 **Data in production.** Not repaired by this change; risk should approve each case. If the extra principal is still in the wallet and nothing has been repaid on the second loan, debit it with a reversing ledger entry and close that loan without charging interest, in one transaction. If it has been spent, agree a repayment plan with the borrower and keep the loan open. Never delete a loan row.
 
 **Tests.** `api/tests/integration/single-open-loan.test.ts` and `web/tests/loan-application-form.test.tsx`.
+
+## LP-109: signup hanging and memory climbing when Karma is slow
+
+**Root cause.** Calls to Karma had no time limit, so each signup waited as long as Karma did and stayed in memory. Every result was also kept in a map that never emptied, which leaked memory and let loans be approved on results older than the one hour the README allows.
+
+**Fix.** Each call has a hard 3 second limit and is cancelled when it is reached. Email and phone are checked in parallel, so signup stays inside its 5 seconds. Results are no longer kept. If Karma does not give a clear answer, signup and loan applications return `503 KARMA_UNAVAILABLE`. Loan applications check for an open loan first, so repeated attempts do not reach Karma.
+
+Three related faults in the same code are fixed too: a 200 response that was not a Karma answer (for example a maintenance page) counted as "not blacklisted"; loans checked only the email and not the phone number; and failed lookups logged the Adjutor API key.
+
+**Why not the obvious alternative.** Axios's `timeout` option alone can be kept alive by a response that trickles in, so an abort signal limits the whole call. A one hour cache would meet the README's rule, but would still lend to someone blacklisted within that hour, and it saves few calls because people sign up once and borrow rarely.
+
+**To confirm with the business.** When Karma is down, new signups are asked to try again later. Letting them in and checking afterwards is possible, but would admit blacklisted people.
+
+**Data in production.** Karma results were never stored, so the database cannot show who was approved on an old or broken one. Check every borrower with an open loan against Karma again, by email and phone. Replace the Adjutor API key, because it may be in the logs, and restrict or purge those logs.
+
+**Tests.** `api/tests/integration/karma-outage.test.ts`.

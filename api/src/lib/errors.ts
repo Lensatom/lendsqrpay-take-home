@@ -52,6 +52,12 @@ export class TooManyRequestsError extends AppError {
   }
 }
 
+export class KarmaUnavailableError extends AppError {
+  constructor() {
+    super(503, 'KARMA_UNAVAILABLE', 'We could not complete a required check. Please try again in a few minutes');
+  }
+}
+
 export function errorBody(error: AppError, requestId: unknown) {
   return { error: { code: error.code, message: error.message, details: error.details, requestId } };
 }

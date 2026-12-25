@@ -1,11 +1,11 @@
 import { config } from '../../config';
-import { db } from '../../db/knex';
+import { db, type Executor } from '../../db/knex';
 import { withTransaction } from '../../db/transaction';
 import { checkKarma } from '../../integrations/adjutor/karma.client';
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
-import type { AuthenticatedUser } from '../auth/auth.types';
+import type { AuthenticatedUser, UserRow } from '../auth/auth.types';
 import { insertLedgerEntries } from '../wallets/ledger.repository';
 import { creditWallet, lockWalletById } from '../wallets/wallet.repository';
 import type { ApplyForLoanInput } from './loan.schemas';
@@ -27,9 +27,26 @@ export async function getLoan(user: AuthenticatedUser, loanId: number) {
   return presentLoanDetail(loan);
 }
 
+async function assertNoOpenLoan(userId: number, conn: Executor): Promise<void> {
+  const openLoan = await conn<LoanRow>('loans')
+    .where('user_id', userId)
+    .whereIn('status', ['active', 'overdue'])
+    .first('id');
+  if (openLoan) {
+    throw new ConflictError('ACTIVE_LOAN_EXISTS', 'You already have a loan that is not fully repaid');
+  }
+}
+
 export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanInput) {
-  const karma = await checkKarma(user.email);
-  if (karma.blacklisted) {
+  // Repeated applications stop here without calling Karma. The check that counts is the one under the wallet lock.
+  await assertNoOpenLoan(user.id, db);
+
+  const applicant = await db<UserRow>('users').where({ id: user.id }).first('email', 'phone');
+  if (!applicant) {
+    throw new NotFoundError('User');
+  }
+  const [byEmail, byPhone] = await Promise.all([checkKarma(applicant.email), checkKarma(applicant.phone)]);
+  if (byEmail.blacklisted || byPhone.blacklisted) {
     throw new ForbiddenError('We are unable to offer you a loan at this time');
   }
 
@@ -40,13 +57,7 @@ export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanI
       throw new BusinessRuleError('WALLET_UNAVAILABLE', 'Your wallet cannot receive a disbursement right now');
     }
 
-    const openLoan = await trx<LoanRow>('loans')
-      .where('user_id', user.id)
-      .whereIn('status', ['active', 'overdue'])
-      .first('id');
-    if (openLoan) {
-      throw new ConflictError('ACTIVE_LOAN_EXISTS', 'You already have a loan that is not fully repaid');
-    }
+    await assertNoOpenLoan(user.id, trx);
 
     const disbursedAt = clock.now();
     const terms = buildLoanTerms({
