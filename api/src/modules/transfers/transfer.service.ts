@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
@@ -8,7 +8,7 @@ import { insertLedgerEntries } from '../wallets/ledger.repository';
 import {
   creditWallet,
   findWalletByAccountNumber,
-  lockWalletById,
+  lockWalletsInOrder,
   setWalletBalance,
 } from '../wallets/wallet.repository';
 import { calculateTransferFee } from './fees';
@@ -26,7 +26,7 @@ export interface TransferReceipt {
   createdAt: string;
 }
 
-/** `beforeCommit` runs in the transfer's transaction; if it throws, no money moves. */
+/** `beforeCommit` runs in the transfer's transaction; if it throws, no money moves. It may run again after a deadlock. */
 export async function createTransfer(
   user: AuthenticatedUser,
   input: CreateTransferInput,
@@ -35,8 +35,10 @@ export async function createTransfer(
   const fee = calculateTransferFee(input.amount);
   const narration = input.narration || null;
 
-  return db.transaction(async (trx) => {
-    const sender = await lockWalletById(user.walletId, trx);
+  return withTransaction(async (trx) => {
+    const recipient = await findWalletByAccountNumber(input.accountNumber, trx);
+    const wallets = await lockWalletsInOrder([user.walletId, ...(recipient ? [recipient.id] : [])], trx);
+    const sender = wallets.get(user.walletId);
     if (!sender) {
       throw new NotFoundError('Wallet');
     }
@@ -44,7 +46,7 @@ export async function createTransfer(
       throw new BusinessRuleError('WALLET_FROZEN', 'Your wallet is not active');
     }
 
-    const receiver = await findWalletByAccountNumber(input.accountNumber, trx);
+    const receiver = recipient && wallets.get(recipient.id);
     if (!receiver || receiver.status !== 'active') {
       throw new NotFoundError('Recipient account');
     }

@@ -76,3 +76,17 @@ On the seed this returns 12 extra transfers: NGN 1,125,000.00 plus NGN 1,200.00 
 **Data in production.** Not repaired by this change. For each extra transfer, add reversing ledger entries and adjust both balances in one transaction: return the amount and fee to the sender and take the amount back from the receiver. Never delete the original rows. If the receiver has spent the money, finance decides who bears the loss.
 
 **Tests.** `api/tests/integration/transfer-idempotency.test.ts`, `api/tests/integration/idempotency-claims.test.ts` and `web/tests/transfer-form.test.tsx`.
+
+## LP-110: repayments failing with a 500 around 08:00
+
+**Root cause.** A repayment locked the loan and then the wallet, while a salary credit for an overdue borrower locked the wallet and then the loan. When they met, MySQL reported a deadlock and cancelled one, usually the repayment, and the API returned a 500. Two related deadlocks had the same effect: simultaneous credits to one wallet (the `funding_events` foreign key takes a shared lock before the balance update needs an exclusive one), and two people transferring to each other.
+
+**Fix.** Every one of these transactions now locks wallets first, by ascending id, and then the loan. Repayments read the loan after taking the locks, so the amount owed is current. As a safety net, `withTransaction` runs a deadlocked transaction again, up to 5 attempts. MySQL rolls the cancelled attempt back completely, so nothing is charged twice.
+
+**Why not the obvious alternative.** Retrying alone would hide the errors but leave the deadlocks happening at the busiest time of day, when retries are most likely to collide again. The lock order removes the cause.
+
+**Deploying.** No migration. The previous version keeps its old lock order, so its repayments can still fail until it is drained.
+
+**Data in production.** None corrupted: a deadlocked transaction leaves nothing behind, and in the seed every loan's `amount_paid` equals the sum of its repayments. The provider retries failed webhooks for 24 hours. As a check, compare the provider's settlement report with `funding_events` for credits that never succeeded.
+
+**Tests.** `api/tests/integration/repayment-deadlock.test.ts`.

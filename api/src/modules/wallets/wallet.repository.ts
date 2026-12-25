@@ -19,6 +19,18 @@ export function lockWalletById(id: number, conn: Executor) {
   return conn<WalletRow>('wallets').where({ id }).forUpdate().first();
 }
 
+/** Locks one at a time by ascending id, so two transfers between the same wallets cannot block each other. */
+export async function lockWalletsInOrder(ids: number[], conn: Executor): Promise<Map<number, WalletRow>> {
+  const wallets = new Map<number, WalletRow>();
+  for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
+    const wallet = await lockWalletById(id, conn);
+    if (wallet) {
+      wallets.set(id, wallet);
+    }
+  }
+  return wallets;
+}
+
 export function findWalletByAccountNumber(accountNumber: string, conn: Executor = db) {
   return conn<WalletRow>('wallets').where({ account_number: accountNumber }).first();
 }

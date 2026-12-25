@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { clock } from '../../lib/clock';
 import { toDateString } from '../../lib/dates';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
@@ -61,8 +61,18 @@ export async function settleLoan(
 }
 
 export async function repayLoan(user: AuthenticatedUser, loanId: number, input: RepaymentInput) {
-  return db.transaction(async (trx) => {
-    const loan = await trx<LoanRow>('loans').where({ id: loanId, user_id: user.id }).forUpdate().first();
+  return withTransaction(async (trx) => {
+    const ownLoan = () => trx<LoanRow>('loans').where({ id: loanId, user_id: user.id });
+    const found = await ownLoan().first('wallet_id');
+    if (!found) {
+      throw new NotFoundError('Loan');
+    }
+    const wallet = await lockWalletById(found.wallet_id, trx);
+    if (!wallet) {
+      throw new NotFoundError('Wallet');
+    }
+    // Read after the wallet lock: a salary credit may have just collected part of this loan.
+    const loan = await ownLoan().forUpdate().first();
     if (!loan) {
       throw new NotFoundError('Loan');
     }
@@ -75,10 +85,6 @@ export async function repayLoan(user: AuthenticatedUser, loanId: number, input: 
       throw new BusinessRuleError('OVERPAYMENT', `You only owe NGN ${outstanding.toFixed(2)} on this loan`);
     }
 
-    const wallet = await lockWalletById(loan.wallet_id, trx);
-    if (!wallet) {
-      throw new NotFoundError('Wallet');
-    }
     if (wallet.balance < input.amount) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your wallet balance is too low for this repayment');
     }
