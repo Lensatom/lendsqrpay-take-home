@@ -36,3 +36,34 @@ Rolling back the code is safe at any step: the current API keeps collecting fees
 ## Auditing a fee
 
 Every charge is one row in `late_fee_charges`: loan, instalment, Lagos day, unpaid principal that day, rate, limit, amount and rule version. Finance can recompute any row from its own values: unpaid principal × rate, rounded half up, or whatever is left under the limit if that is less. An instalment's rows add up to its `lateFee`. Rows are never changed or deleted. A row whose `created_at` is later than its day was charged in arrears, on the unpaid principal at that moment; that is how the backfill shows.
+
+# Auto-repay
+
+**The constraint.** Two workers, manual repayments and salary credits can reach the same loan at the same moment, and any of them can crash at any point.
+
+## Options
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. A Redis lock around each collection | Little code | A lock can expire while its worker is still charging, so it cannot prove a single charge |
+| B. A job queue such as BullMQ | Retries built in | Delivers at least once, so the database must still prevent a second charge |
+| **C. Attempts as rows in MySQL (chosen)** | The attempt and the money commit together | Workers poll the database |
+
+## How collection happens exactly once
+
+1. **Start.** At each slot, a worker records one attempt for each loan with Auto-repay on and something due, and commits. A unique key on (loan, slot) lets only one worker create it.
+2. **Collect.** One transaction locks the wallet, the loan and the attempt, in that order. It continues only if the attempt is still unfinished. It works out again what is due, takes that or the wallet balance, whichever is less, and writes the ledger entry, the repayment, the loan, the attempt's result and the notification together.
+3. **Recover.** A crash in step 2 rolls everything back and leaves the attempt unfinished, so any worker can repeat it. If two workers try, the second waits for the lock, finds the attempt finished and stops.
+
+Manual repayments and salary credits take the same locks, so whichever comes second sees what the first one paid.
+
+## Rules
+
+- **Slots** (Lagos time): 08:00, 14:00 and 20:00 on a due date, then 08:00 each day until it is cleared. A worker that was down runs only the latest missed slot.
+- **Amount:** every instalment due by the day of the slot, with late fees, oldest first. An attempt delayed past midnight keeps its own day, so it never takes an instalment that became due since.
+- **Turning it off** stops every attempt that has not been recorded in step 1. A recorded one finishes.
+- **Rollout:** new tables only, so the previous version is unaffected. With `AUTO_REPAY_ENABLED` unset, the endpoints answer 404 and workers collect nothing.
+
+## Before rolling out to all 40,000 borrowers
+
+I would send a reminder the day before each collection. An attempt can empty a wallet, and a borrower who expects it can add money or turn it off first.
