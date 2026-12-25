@@ -23,3 +23,14 @@ describe('money helpers', () => {
     expect(isValidAmount(1.234)).toBe(false);
   });
 });
+
+describe('LP-101: half a kobo rounds up', () => {
+  it.each([
+    [1.005, 1.01],
+    [10.155, 10.16],
+    [16.025, 16.03],
+    [1.0049, 1],
+  ])('rounds %d to %d', (value, expected) => {
+    expect(roundMoney(value)).toBe(expected);
+  });
+});
