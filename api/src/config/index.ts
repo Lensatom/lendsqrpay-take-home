@@ -76,14 +76,23 @@ export const config = {
   },
 } as const;
 
-// Called where tokens are signed, not at load: migrations, jobs and the worker need no secret.
 // Reads the raw NODE_ENV because the parsed value defaults to development when it is unset.
+const isLocal = () => process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+
+// These are called where the secrets are used, not at load: migrations, jobs and the worker need none.
 export function requireJwtSecret(): string {
-  const isLocal = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
-  if (!isLocal && config.auth.jwtSecret === DEV_JWT_SECRET) {
+  if (!isLocal() && config.auth.jwtSecret === DEV_JWT_SECRET) {
     throw new Error('JWT_SECRET must be set to a private value unless NODE_ENV is development or test');
   }
   return config.auth.jwtSecret;
+}
+
+/** Null only in development and tests, where unsigned messages are accepted if no secret is set. */
+export function requireWebhookSecret(): string | null {
+  if (!isLocal() && !config.webhooks.providerSecret) {
+    throw new Error('PROVIDER_WEBHOOK_SECRET must be set unless NODE_ENV is development or test');
+  }
+  return config.webhooks.providerSecret || null;
 }
 
 export type AppConfig = typeof config;

@@ -50,6 +50,8 @@ npm run dev                   # http://localhost:3000
 
 `JWT_SECRET` must be set to a private value unless `NODE_ENV` is explicitly `development` or `test`. Without it the API refuses to start; migrations, jobs and the worker do not need it.
 
+The same goes for `PROVIDER_WEBHOOK_SECRET`. In development and tests it may be left empty, and funding webhooks are then accepted without a signature.
+
 ## Tests
 
 ```bash
