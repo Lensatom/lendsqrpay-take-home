@@ -1,11 +1,13 @@
 export const CURRENCY = 'NGN';
 
 export function roundMoney(value: number): number {
-  return Math.round(value * 100) / 100;
+  return fromKobo(toKobo(value));
 }
 
+// 1.005 * 100 is 100.49999999999999 in floating point. Dropping the noise past 15 significant digits
+// before rounding makes half a kobo round up.
 export function toKobo(amount: number): number {
-  return Math.round(amount * 100);
+  return Math.round(Number((amount * 100).toPrecision(15)));
 }
 
 export function fromKobo(kobo: number): number {

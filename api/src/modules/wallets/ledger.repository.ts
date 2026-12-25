@@ -23,7 +23,7 @@ export interface LedgerEntryRow extends Required<LedgerEntryInput> {
   created_at: Date;
 }
 
-export async function insertLedgerEntries(entries: LedgerEntryInput[], conn: Executor = db): Promise<void> {
+export async function insertLedgerEntries(entries: LedgerEntryInput[], conn: Executor): Promise<void> {
   if (entries.length === 0) {
     return;
   }

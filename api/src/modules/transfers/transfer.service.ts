@@ -46,15 +46,15 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       throw new BusinessRuleError('SELF_TRANSFER', 'You cannot transfer to your own wallet');
     }
 
-    const totalDebit = input.amount + fee;
+    const totalDebit = roundMoney(input.amount + fee);
     if (sender.balance < totalDebit) {
       throw new BusinessRuleError('INSUFFICIENT_FUNDS', 'Your balance is too low for this transfer');
     }
 
     const reference = generateReference('TRF');
-    const balanceAfter = sender.balance - totalDebit;
+    const balanceAfter = roundMoney(sender.balance - totalDebit);
 
-    await creditWallet(receiver.id, input.amount);
+    await creditWallet(receiver.id, input.amount, trx);
     await setWalletBalance(sender.id, balanceAfter, trx);
 
     await insertLedgerEntries(
@@ -62,7 +62,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(input.amount),
+          amount: input.amount,
           category: 'transfer_out',
           reference,
           counterparty_wallet_id: receiver.id,
@@ -71,7 +71,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: sender.id,
           direction: 'debit',
-          amount: roundMoney(fee),
+          amount: fee,
           category: 'transfer_fee',
           reference,
           counterparty_wallet_id: null,
@@ -80,7 +80,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
         {
           wallet_id: receiver.id,
           direction: 'credit',
-          amount: roundMoney(input.amount),
+          amount: input.amount,
           category: 'transfer_in',
           reference,
           counterparty_wallet_id: sender.id,
@@ -95,7 +95,7 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
       sender_wallet_id: sender.id,
       receiver_wallet_id: receiver.id,
       amount: input.amount,
-      fee: roundMoney(fee),
+      fee,
       narration,
       status: 'completed',
     });
@@ -103,11 +103,11 @@ export async function createTransfer(user: AuthenticatedUser, input: CreateTrans
     return {
       reference,
       amount: input.amount,
-      fee: roundMoney(fee),
-      totalDebited: roundMoney(totalDebit),
+      fee,
+      totalDebited: totalDebit,
       recipient: { accountNumber: receiver.account_number },
       narration,
-      balanceAfter: roundMoney(balanceAfter),
+      balanceAfter,
       createdAt: clock.now().toISOString(),
     };
   });
