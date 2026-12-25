@@ -1,4 +1,4 @@
-import { addMonths, toDateString } from '../../lib/dates';
+import { addMonths, businessDate, parseDateString, toDateString } from '../../lib/dates';
 import { fromKobo, roundMoney, toKobo } from '../../lib/money';
 import type { Instalment } from './loan.types';
 
@@ -45,9 +45,11 @@ export function buildRepaymentSchedule({
   const instalmentKobo = Math.round(totalKobo / tenureMonths);
   const principalKobo = Math.round(toKobo(principal) / tenureMonths);
 
+  const startDay = parseDateString(businessDate(startDate));
+
   return Array.from({ length: tenureMonths }, (_, index) => ({
     number: index + 1,
-    dueDate: toDateString(addMonths(startDate, index + 1)),
+    dueDate: toDateString(addMonths(startDay, index + 1)),
     principal: fromKobo(principalKobo),
     interest: fromKobo(instalmentKobo - principalKobo),
     amount: fromKobo(instalmentKobo),

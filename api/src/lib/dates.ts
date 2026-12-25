@@ -2,6 +2,14 @@ import { clock } from './clock';
 
 export const BUSINESS_TIMEZONE = 'Africa/Lagos';
 
+// The Swedish locale writes dates as YYYY-MM-DD.
+const businessDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: BUSINESS_TIMEZONE });
+
+/** The Lagos calendar day, as YYYY-MM-DD, at a moment in time. */
+export function businessDate(at: Date = clock.now()): string {
+  return businessDateFormat.format(at);
+}
+
 export function addMonths(date: Date, months: number): Date {
   const result = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
   const targetMonth = result.getUTCMonth() + months;
@@ -12,6 +20,7 @@ export function addMonths(date: Date, months: number): Date {
   return result;
 }
 
+/** For calendar dates held as midnight UTC. Use businessDate() for a moment in time. */
 export function toDateString(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
@@ -20,6 +29,7 @@ export function parseDateString(value: string): Date {
   return new Date(`${value}T00:00:00.000Z`);
 }
 
+/** The whole due date is allowed for payment: an instalment is late from the start of the next Lagos day. */
 export function isPastDue(dueDate: string, now: Date = clock.now()): boolean {
-  return parseDateString(dueDate).getTime() < now.getTime();
+  return businessDate(now) > dueDate;
 }

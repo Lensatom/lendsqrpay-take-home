@@ -134,3 +134,37 @@ Three related faults in the same code are fixed too: a 200 response that was not
 **Data in production.** Karma results were never stored, so the database cannot show who was approved on an old or broken one. Check every borrower with an open loan against Karma again, by email and phone. Replace the Adjutor API key, because it may be in the logs, and restrict or purge those logs.
 
 **Tests.** `api/tests/integration/karma-outage.test.ts`.
+
+## LP-104: loans marked overdue on their due date
+
+**Root cause.** The code compared the current time with midnight UTC at the start of the due date, so an instalment became late at 01:00 Lagos time on the day it was due. The overdue job also read the database's `NOW()` instead of the application clock.
+
+**Fix.** `businessDate()` gives the Lagos calendar day from the application clock, and an instalment is late only when that day is after its due date. The overdue job, the loan view, collection from salaries and the status after a repayment all use this one rule. Before, a salary could pay an instalment that was only due that day, and a loan whose only remaining instalment was due today stayed overdue. New due dates are counted from the Lagos day of disbursement; loans paid out between 00:00 and 01:00 were dated a day early.
+
+**Why not the obvious alternative.** Correcting only the time zone would mark people late even earlier, at 00:00 on the due date. Adding a day in UTC would be an hour late. Comparing calendar days needs no hour arithmetic.
+
+**Deploying.** No migration. The previous API and worker keep the old rule until they are drained.
+
+**Data in production.** None of the cases below exist in the seed.
+
+1. Loans marked overdue on their due date. They become correct the next day if still unpaid. Once the previous worker is drained, run this once (the database session is in UTC, and Lagos is UTC+1 all year):
+
+```sql
+UPDATE loans
+SET status = 'active'
+WHERE status = 'overdue'
+  AND next_due_date >= DATE(UTC_TIMESTAMP() + INTERVAL 1 HOUR);
+```
+
+2. Open loans whose due dates are a day early because they were paid out between 00:00 and 01:00 Lagos time. Move only their unpaid instalments to the right day, after telling the borrower:
+
+```sql
+SELECT id, user_id, disbursed_at, next_due_date
+FROM loans
+WHERE status <> 'closed'
+  AND TIME(disbursed_at) >= '23:00:00';
+```
+
+3. Instalments collected from a salary on their due date. The borrower owed the money, so nothing is returned.
+
+**Tests.** `api/tests/integration/lagos-due-dates.test.ts`.

@@ -1,7 +1,7 @@
 import type { Knex } from 'knex';
 import { withTransaction } from '../../db/transaction';
 import { clock } from '../../lib/clock';
-import { toDateString } from '../../lib/dates';
+import { isPastDue } from '../../lib/dates';
 import { BusinessRuleError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
 import { roundMoney } from '../../lib/money';
@@ -45,8 +45,8 @@ export async function settleLoan(
   );
   await trx('repayments').insert({ reference, loan_id: loan.id, wallet_id: wallet.id, amount, source });
 
-  const today = toDateString(paidAt);
-  const status = fullyRepaid ? 'closed' : loan.status === 'overdue' && upcoming && upcoming > today ? 'active' : loan.status;
+  const caughtUp = loan.status === 'overdue' && upcoming !== null && !isPastDue(upcoming, paidAt);
+  const status = fullyRepaid ? 'closed' : caughtUp ? 'active' : loan.status;
   await trx('loans')
     .where({ id: loan.id })
     .update({
