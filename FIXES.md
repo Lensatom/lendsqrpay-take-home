@@ -90,3 +90,31 @@ On the seed this returns 12 extra transfers: NGN 1,125,000.00 plus NGN 1,200.00 
 **Data in production.** None corrupted: a deadlocked transaction leaves nothing behind, and in the seed every loan's `amount_paid` equals the sum of its repayments. The provider retries failed webhooks for 24 hours. As a check, compare the provider's settlement report with `funding_events` for credits that never succeeded.
 
 **Tests.** `api/tests/integration/repayment-deadlock.test.ts`.
+
+## LP-108: a borrower with two active loans
+
+**Root cause.** `applyForLoan` checked for an open loan before it locked the wallet. Applications that arrived together all passed the check, then took turns at the wallet and were each paid out. The web form also allowed a second submit while the first was in flight.
+
+**Fix.** The wallet is locked first and the check runs after it. A borrower has exactly one wallet (`wallets.user_id` is unique), so their applications take turns across all API instances, and the second one gets `409 ACTIVE_LOAN_EXISTS`. The form disables its button while sending.
+
+**Why not the obvious alternative.** A unique index allowing one open loan per borrower cannot be created on today's data, because some borrowers already have two. It is worth adding in a later migration as a second line of defence, once those loans are settled.
+
+**Deploying.** No migration. The previous version still checks before locking, so a second loan remains possible until it is drained.
+
+**Finding affected borrowers.**
+
+```sql
+SELECT user_id, COUNT(*) AS open_loans, GROUP_CONCAT(id ORDER BY id) AS loan_ids,
+       SUM(principal) - MIN(principal) AS extra_principal
+FROM loans
+WHERE status IN ('active', 'overdue')
+GROUP BY user_id
+HAVING COUNT(*) > 1
+ORDER BY user_id;
+```
+
+On the seed this returns 4 borrowers (4127, 9154, 16630, 29871). Each has two loans for the same amount created within 0.3 seconds, NGN 500,000.00 of extra principal in total.
+
+**Data in production.** Not repaired by this change; risk should approve each case. If the extra principal is still in the wallet and nothing has been repaid on the second loan, debit it with a reversing ledger entry and close that loan without charging interest, in one transaction. If it has been spent, agree a repayment plan with the borrower and keep the loan open. Never delete a loan row.
+
+**Tests.** `api/tests/integration/single-open-loan.test.ts` and `web/tests/loan-application-form.test.tsx`.

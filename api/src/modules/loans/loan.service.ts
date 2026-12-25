@@ -1,5 +1,6 @@
 import { config } from '../../config';
 import { db } from '../../db/knex';
+import { withTransaction } from '../../db/transaction';
 import { checkKarma } from '../../integrations/adjutor/karma.client';
 import { BusinessRuleError, ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors';
 import { generateReference } from '../../lib/ids';
@@ -32,18 +33,19 @@ export async function applyForLoan(user: AuthenticatedUser, input: ApplyForLoanI
     throw new ForbiddenError('We are unable to offer you a loan at this time');
   }
 
-  const loanId = await db.transaction(async (trx) => {
+  const loanId = await withTransaction(async (trx) => {
+    // The wallet lock makes one borrower's applications take turns, so it must come before the check.
+    const wallet = await lockWalletById(user.walletId, trx);
+    if (!wallet || wallet.status !== 'active') {
+      throw new BusinessRuleError('WALLET_UNAVAILABLE', 'Your wallet cannot receive a disbursement right now');
+    }
+
     const openLoan = await trx<LoanRow>('loans')
       .where('user_id', user.id)
       .whereIn('status', ['active', 'overdue'])
       .first('id');
     if (openLoan) {
       throw new ConflictError('ACTIVE_LOAN_EXISTS', 'You already have a loan that is not fully repaid');
-    }
-
-    const wallet = await lockWalletById(user.walletId, trx);
-    if (!wallet || wallet.status !== 'active') {
-      throw new BusinessRuleError('WALLET_UNAVAILABLE', 'Your wallet cannot receive a disbursement right now');
     }
 
     const disbursedAt = clock.now();
