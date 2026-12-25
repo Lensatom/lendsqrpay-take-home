@@ -78,7 +78,7 @@ Production holds roughly 50 million ledger rows, so local timings are much small
 api/src
 ├── app.ts                  Express app: middleware, routers, error handling
 ├── server.ts               HTTP entry point with graceful shutdown
-├── worker.ts               Background worker (overdue sweep)
+├── worker.ts               Background worker (overdue sweep, late fees)
 ├── config/                 Environment parsing with zod
 ├── db/                     Knex and Redis clients, migrations, seed
 ├── integrations/adjutor/   Karma blacklist client
@@ -132,7 +132,9 @@ These are rules the rest of the business relies on. Changes must keep them true.
 
 **Migrations.** Migrations run against live production data during deploys, while the previous version of the API is still serving traffic. Migrations that may only run once the previous version is fully drained go in files whose name contains `_contract_`; the pipeline runs those in a separate, later step.
 
-**Jobs.** `npm run job -- <name>` runs a background job once, for example `npm run job -- mark-overdue`. The worker runs the same jobs on a schedule.
+**Jobs.** `npm run job -- <name>` runs a background job once, for example `npm run job -- mark-overdue` or `npm run job -- accrue-late-fees`. The worker runs the same jobs on a schedule: at the start of each Lagos day and every 15 minutes.
+
+**Late fees.** An overdue instalment is charged 0.5% of its unpaid principal for each Lagos day after its due date, up to 20% of the instalment. Repayments settle the oldest instalment first and, within it, late fees, then interest, then principal. In the database, `loans.total_repayable` and each instalment's `amount` include the fees charged so far; the API returns them without fees. `late_fee_charges` holds one row per instalment per day. See `DESIGN.md`.
 
 ## API reference
 
@@ -147,7 +149,7 @@ All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorizatio
 | `POST` | `/wallet/transfers` | Requires an `Idempotency-Key` header |
 | `GET` | `/loans` | The borrower's loans |
 | `POST` | `/loans` | `{ principal, tenureMonths }`; disburses into the wallet |
-| `GET` | `/loans/:id` | Loan with its repayment schedule |
+| `GET` | `/loans/:id` | Loan with its repayment schedule. Each instalment has `lateFee`, `lateFeePaid`, `interestPaid`, `principalPaid` and `outstanding` |
 | `POST` | `/loans/:id/repayments` | `{ amount }`; debits the wallet. Optional `Idempotency-Key` header |
 | `POST` | `/webhooks/funding` | Called by the collections provider when a wallet is funded |
 | `GET` | `/health/live`, `/health/ready` | Probes |

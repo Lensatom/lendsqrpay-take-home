@@ -1,13 +1,17 @@
 import { config } from './config';
 import { db } from './db/knex';
 import { logger } from './lib/logger';
+import { msUntilNextBusinessDay } from './lib/dates';
+import { accrueLateFees } from './jobs/accrue-late-fees';
 import { markOverdueLoans } from './jobs/mark-overdue-loans';
 
 async function sweep(): Promise<void> {
-  try {
-    await markOverdueLoans();
-  } catch (error) {
-    logger.error({ err: error }, 'overdue sweep failed');
+  for (const job of [markOverdueLoans, accrueLateFees]) {
+    try {
+      await job();
+    } catch (error) {
+      logger.error({ err: error, job: job.name }, 'scheduled job failed');
+    }
   }
 }
 
@@ -15,12 +19,17 @@ async function main(): Promise<void> {
   await db.raw('SELECT 1');
   logger.info({ intervalMs: config.jobs.overdueSweepIntervalMs }, 'worker started');
 
-  await sweep();
-  const timer = setInterval(sweep, config.jobs.overdueSweepIntervalMs);
+  // Also runs as each Lagos day begins, because that is when loans become late and the day's fee is due.
+  let timer: NodeJS.Timeout;
+  const run = async (): Promise<void> => {
+    await sweep();
+    timer = setTimeout(run, Math.min(config.jobs.overdueSweepIntervalMs, msUntilNextBusinessDay()));
+  };
+  await run();
 
   const shutdown = async (signal: string) => {
     logger.info({ signal }, 'worker shutting down');
-    clearInterval(timer);
+    clearTimeout(timer);
     await db.destroy();
     process.exit(0);
   };

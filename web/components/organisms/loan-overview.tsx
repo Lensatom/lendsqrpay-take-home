@@ -5,7 +5,9 @@ import { formatDate } from '@/lib/format';
 import type { LoanDetail } from '@/lib/types';
 
 export function LoanOverview({ loan }: { loan: LoanDetail }) {
-  const progress = loan.totalRepayable > 0 ? Math.min(100, (loan.amountPaid / loan.totalRepayable) * 100) : 0;
+  const totalCost = loan.amountPaid + loan.outstanding;
+  const lateFees = loan.schedule.reduce((total, instalment) => total + (instalment.lateFee ?? 0), 0);
+  const progress = totalCost > 0 ? Math.min(100, (loan.amountPaid / totalCost) * 100) : 0;
 
   return (
     <section className="grid gap-6 rounded-2xl border p-6">
@@ -14,11 +16,15 @@ export function LoanOverview({ loan }: { loan: LoanDetail }) {
         <LoanStatusBadge status={loan.status} />
       </div>
       <div className="grid gap-6 sm:grid-cols-3">
-        <StatTile label="Outstanding" value={<Money amount={loan.outstanding} />} />
+        <StatTile
+          label="Outstanding"
+          value={<Money amount={loan.outstanding} />}
+          caption={lateFees > 0 ? <>Loan includes late fees of <Money amount={lateFees} /></> : undefined}
+        />
         <StatTile
           label="Repaid"
           value={<Money amount={loan.amountPaid} className="text-muted-foreground" />}
-          caption={<>of <Money amount={loan.totalRepayable} /></>}
+          caption={<>of <Money amount={totalCost} /></>}
         />
         <StatTile
           label="Next due"

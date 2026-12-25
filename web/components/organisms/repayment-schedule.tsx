@@ -15,6 +15,7 @@ export function RepaymentSchedule({ schedule }: { schedule: Instalment[] }) {
               <TableHead>#</TableHead>
               <TableHead>Due date</TableHead>
               <TableHead className="text-right">Amount</TableHead>
+              <TableHead className="text-right">Late fee</TableHead>
               <TableHead className="text-right">Paid</TableHead>
               <TableHead className="text-right">Status</TableHead>
             </TableRow>
@@ -26,6 +27,9 @@ export function RepaymentSchedule({ schedule }: { schedule: Instalment[] }) {
                 <TableCell>{formatDate(instalment.dueDate)}</TableCell>
                 <TableCell className="text-right">
                   <Money amount={instalment.amount} />
+                </TableCell>
+                <TableCell className="text-right">
+                  {instalment.lateFee ? <Money amount={instalment.lateFee} /> : '—'}
                 </TableCell>
                 <TableCell className="text-right text-muted-foreground">
                   <Money amount={instalment.amountPaid} />

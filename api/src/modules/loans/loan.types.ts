@@ -5,10 +5,18 @@ export interface Instalment {
   dueDate: string;
   principal: number;
   interest: number;
+  /** Includes the late fees charged so far, because the previous API version reads what is owed from here. */
   amount: number;
   amountPaid: number;
   status: InstalmentStatus;
   paidAt: string | null;
+  // Missing until the first charge or repayment. Read them through withBreakdown().
+  lateFee?: number;
+  lateFeePaid?: number;
+  interestPaid?: number;
+  principalPaid?: number;
+  /** The last Lagos day that was charged. */
+  lateFeeThrough?: string;
 }
 
 export type LoanStatus = 'active' | 'overdue' | 'closed';
@@ -21,6 +29,7 @@ export interface LoanRow {
   principal: number;
   interest_rate: number;
   interest: number;
+  /** Principal, interest and the late fees charged so far. */
   total_repayable: number;
   amount_paid: number;
   tenure_months: number;

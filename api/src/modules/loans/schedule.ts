@@ -1,5 +1,6 @@
 import { addMonths, businessDate, parseDateString, toDateString } from '../../lib/dates';
 import { fromKobo, roundMoney, toKobo } from '../../lib/money';
+import { withBreakdown } from './late-fees';
 import type { Instalment } from './loan.types';
 
 export interface LoanTermsInput {
@@ -70,6 +71,7 @@ export function outstandingOnSchedule(schedule: Instalment[]): number {
   return roundMoney(schedule.reduce((total, instalment) => total + (instalment.amount - instalment.amountPaid), 0));
 }
 
+/** Settles the oldest instalment completely before the next; in each, late fees, then interest, then principal. */
 export function allocateRepayment(
   schedule: Instalment[],
   amount: number,
@@ -85,12 +87,12 @@ export function allocateRepayment(
     remaining = roundMoney(remaining - applied);
     const amountPaid = roundMoney(instalment.amountPaid + applied);
     const fullyPaid = amountPaid >= instalment.amount;
-    return {
-      ...instalment,
+    return withBreakdown({
+      ...withBreakdown(instalment),
       amountPaid,
       status: fullyPaid ? ('paid' as const) : ('partially_paid' as const),
       paidAt: fullyPaid ? paidAt.toISOString() : instalment.paidAt,
-    };
+    });
   });
 
   return { schedule: updated, allocated: roundMoney(amount - remaining) };

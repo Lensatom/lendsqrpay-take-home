@@ -59,6 +59,12 @@ export interface Instalment {
   status: 'pending' | 'partially_paid' | 'paid';
   paidAt: string | null;
   overdue: boolean;
+  // Missing in answers from the previous API version, whose `amount` already includes the late fee.
+  lateFee?: number;
+  lateFeePaid?: number;
+  interestPaid?: number;
+  principalPaid?: number;
+  outstanding?: number;
 }
 
 export interface LoanDetail extends LoanSummary {

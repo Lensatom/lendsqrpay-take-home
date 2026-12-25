@@ -10,6 +10,7 @@ const TABLES = [
   'idempotency_keys',
   'funding_events',
   'repayments',
+  'late_fee_charges',
   'transfers',
   'ledger_entries',
   'loans',

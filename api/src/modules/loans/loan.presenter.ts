@@ -1,5 +1,6 @@
 import { isPastDue, toDateString } from '../../lib/dates';
 import { roundMoney } from '../../lib/money';
+import { amountWithoutFees, totalLateFees, withBreakdown } from './late-fees';
 import type { Instalment, LoanRow } from './loan.types';
 import { clock } from '../../lib/clock';
 
@@ -19,7 +20,7 @@ export function presentLoanSummary(loan: LoanRow) {
     id: loan.id,
     reference: loan.reference,
     principal: loan.principal,
-    totalRepayable: loan.total_repayable,
+    totalRepayable: roundMoney(loan.total_repayable - totalLateFees(parseSchedule(loan.schedule))),
     amountPaid: loan.amount_paid,
     outstanding: roundMoney(loan.total_repayable - loan.amount_paid),
     tenureMonths: loan.tenure_months,
@@ -36,8 +37,10 @@ export function presentLoanDetail(loan: LoanRow, now: Date = clock.now()) {
     interestRate: loan.interest_rate,
     interest: loan.interest,
     closedAt: loan.closed_at,
-    schedule: schedule.map((instalment) => ({
-      ...instalment,
+    schedule: schedule.map(({ lateFeeThrough: _internal, ...instalment }) => ({
+      ...withBreakdown(instalment),
+      amount: amountWithoutFees(instalment),
+      outstanding: roundMoney(instalment.amount - instalment.amountPaid),
       overdue: instalment.status !== 'paid' && isPastDue(instalment.dueDate, now),
     })),
   };

@@ -13,7 +13,9 @@ import type { LoanDetail } from '@/lib/types';
 export function RepayForm({ loan }: { loan: LoanDetail }) {
   const repay = useRepayLoan(loan.id);
   const nextInstalment = loan.schedule.find((instalment) => instalment.status !== 'paid');
-  const suggested = nextInstalment ? nextInstalment.amount - nextInstalment.amountPaid : loan.outstanding;
+  const suggested = nextInstalment
+    ? (nextInstalment.outstanding ?? nextInstalment.amount - nextInstalment.amountPaid)
+    : loan.outstanding;
   const [amount, setAmount] = useState(suggested.toFixed(2));
   const [amountPaid, setAmountPaid] = useState(loan.amountPaid);
   const [error, setError] = useState<string>();
