@@ -11,6 +11,14 @@ This repository holds the whole product:
 | `tools/adjutor-mock/` | Local stand-in for the Adjutor Karma blacklist API |
 | `infra/` | Local infrastructure config |
 
+## Live app
+
+**https://ayomide-atayero-lendsqrpay.vercel.app**
+
+Sign in as `tunde@lendsqrpay.test` with `Password123!`. This borrower has an overdue loan with a late fee, so the loan page shows the repayment schedule, the Auto-repay switch and its attempts. The data is the sample dataset, not real customers.
+
+The website runs on Vercel, and 2 API and 2 worker instances run on Railway with MySQL and Redis. See `DEPLOY.md`.
+
 ## Quick start
 
 You need Docker with Compose v2.
@@ -28,8 +36,6 @@ Then open http://localhost:3000 and sign in.
 | Second borrower | `tunde@lendsqrpay.test` | `Password123!` |
 
 Every seeded user has the same password. Re-running `make seed` resets the data.
-
-To put it online with 2 API and 2 worker instances, see `DEPLOY.md`.
 
 ### Without Docker
 
