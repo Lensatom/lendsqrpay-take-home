@@ -1,0 +1,9 @@
+[mysqld]
+# A folder inside the volume, because MySQL refuses to start in one that already holds files such as lost+found.
+datadir = /var/lib/mysql-volume/data
+# Only replication and point-in-time recovery need the binary log. It would fill the disk.
+skip-log-bin
+innodb_redo_log_capacity = 32M
+innodb_buffer_pool_size = 128M
+performance_schema = OFF
+max_connections = 100

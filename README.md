@@ -29,6 +29,8 @@ Then open http://localhost:3000 and sign in.
 
 Every seeded user has the same password. Re-running `make seed` resets the data.
 
+To put it online with 2 API and 2 worker instances, see `DEPLOY.md`.
+
 ### Without Docker
 
 ```bash
