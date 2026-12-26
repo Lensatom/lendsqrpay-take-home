@@ -108,6 +108,121 @@ api/src
 
 Money is stored as `DECIMAL(18,2)` naira. `ledger_entries` is the record of every movement of money; each wallet's balance should always equal the sum of its ledger entries. A loan's repayment schedule lives in the `loans.schedule` JSON column.
 
+### Database design
+
+```mermaid
+erDiagram
+    users ||--|| wallets : "has one"
+    users ||--o{ loans : borrows
+    users ||..o{ idempotency_keys : "retries safely with"
+    users ||..o{ notifications : receives
+    wallets ||..o{ ledger_entries : "is the sum of"
+    wallets ||--o{ transfers : "sends and receives"
+    wallets ||--o{ funding_events : "is credited by"
+    wallets ||--o{ loans : "is paid into"
+    loans ||--o{ repayments : "is repaid by"
+    loans ||..o{ late_fee_charges : "is charged"
+    loans ||..o| auto_repay_settings : "is switched on by"
+    loans ||..o{ auto_repay_attempts : "is collected by"
+    auto_repay_attempts ||..o| notifications : reports
+
+    users {
+        bigint id PK
+        varchar email UK
+        varchar phone UK
+        enum status "active, suspended"
+    }
+    wallets {
+        bigint id PK
+        bigint user_id FK, UK
+        varchar account_number UK
+        decimal balance
+        enum status "active, frozen"
+    }
+    ledger_entries {
+        bigint id PK
+        bigint wallet_id
+        enum direction "credit, debit"
+        decimal amount
+        enum category
+        varchar reference
+    }
+    transfers {
+        bigint id PK
+        varchar reference UK
+        bigint sender_wallet_id FK
+        bigint receiver_wallet_id FK
+        decimal amount
+        decimal fee
+    }
+    funding_events {
+        bigint id PK
+        varchar provider UK "unique with provider_reference"
+        varchar provider_reference UK
+        bigint wallet_id FK
+        decimal amount
+    }
+    loans {
+        bigint id PK
+        varchar reference UK
+        bigint user_id FK
+        bigint wallet_id FK
+        decimal total_repayable "with late fees"
+        decimal amount_paid
+        enum status "active, overdue, closed"
+        json schedule "the instalments"
+        date next_due_date
+    }
+    repayments {
+        bigint id PK
+        varchar reference UK
+        bigint loan_id FK
+        bigint wallet_id FK
+        decimal amount
+        enum source "manual, auto_collect"
+    }
+    late_fee_charges {
+        bigint id PK
+        varchar loan_reference UK "unique with instalment and day"
+        tinyint instalment_number UK
+        date fee_date UK
+        decimal unpaid_principal
+        decimal daily_rate
+        decimal amount
+        smallint rule_version
+    }
+    auto_repay_settings {
+        bigint loan_id PK
+        boolean enabled
+        timestamp next_attempt_at
+    }
+    auto_repay_attempts {
+        bigint id PK
+        bigint loan_id UK "unique with scheduled_at"
+        timestamp scheduled_at UK
+        decimal amount_attempted
+        decimal amount_collected
+        enum result "null until finished"
+        timestamp lease_until
+    }
+    notifications {
+        bigint id PK
+        bigint user_id
+        bigint auto_repay_attempt_id UK
+        varchar title
+        varchar message
+    }
+    idempotency_keys {
+        bigint id PK
+        bigint user_id UK "unique with claim_key"
+        varchar claim_key UK
+        varchar request_hash
+        json response_body
+    }
+```
+
+Solid lines are foreign keys. Dotted lines are references the database does not enforce. The unique keys do the important work: they are what stops a transfer, a salary credit, a day's late fee or an Auto-repay attempt from happening twice when several instances run at once.
+
 ### Web
 
 The dashboard follows atomic design:
@@ -123,6 +238,24 @@ web/components
 Pages under `web/app` compose templates and organisms. Data fetching lives in `web/hooks`. `components.json` points shadcn's `ui` alias at `components/atoms`, so `npx shadcn add <component>` drops new primitives in the right place.
 
 The browser never sees the JWT. `app/api/session` exchanges credentials for an httpOnly cookie, and `app/api/backend/[...path]` forwards requests to the API with the token attached. `proxy.ts` redirects signed-out visitors to `/login`.
+
+## Design decisions
+
+The requirements leave some questions open. These are the answers chosen, and why.
+
+| Question | Decision | Why |
+| --- | --- | --- |
+| Several instalments are late. What does Auto-repay collect? | All of them in one attempt, oldest first | Each unpaid one keeps adding fees, and repayments already settle the oldest first |
+| The workers were down at 08:00 and 14:00. Do both attempts run later? | Only the latest one | Two attempts minutes apart would tell the borrower twice about the same payment |
+| An attempt starts at 20:00 and finishes after midnight | It keeps the day it was scheduled for | It must not take an instalment that became due since |
+| The borrower paid by hand before the slot | No attempt is recorded | Nothing was due, so there is nothing to report |
+| An attempt keeps failing | After five interrupted tries it is recorded as `failed` and the next slot carries on | One broken loan must not block the others or retry for ever |
+| Who charges late fees? | Only the job, never a repayment | The previous API version cannot charge them, so both versions always show the same debt |
+| How long is a Karma result kept? | It is not kept: every loan application asks again | A one hour cache is allowed, but could lend to someone blacklisted within that hour |
+| What if Karma is down? | Signup and loan applications answer 503 and ask the person to try again | Letting them in unchecked could admit someone on the blacklist |
+| What about data that earlier bugs corrupted? | Reported with queries in `FIXES.md`, not changed | Moving customers' money needs approval from finance or risk |
+
+`FIXES.md` explains each ticket, and `DESIGN.md` explains late fees and Auto-repay.
 
 ## Conventions and contracts
 
