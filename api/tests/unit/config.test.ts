@@ -65,3 +65,22 @@ describe('Funding webhook secret', () => {
     await expect(loadWebhooks()).resolves.toBeDefined();
   });
 });
+
+describe('MySQL public key over a connection without TLS', () => {
+  beforeEach(() => vi.resetModules());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ['production', '', false],
+    ['production', 'false', false],
+    ['production', 'true', true],
+    ['development', '', true],
+  ])('NODE_ENV %s with DB_PRIVATE_NETWORK "%s" gives %s', async (env, privateNetwork, expected) => {
+    vi.stubEnv('NODE_ENV', env);
+    vi.stubEnv('DB_PRIVATE_NETWORK', privateNetwork);
+
+    const { createKnexConfig, db } = await import('../../src/db/knex');
+    expect(createKnexConfig().connection).toMatchObject({ allowPublicKeyRetrieval: expected });
+    await db.destroy();
+  });
+});

@@ -14,7 +14,9 @@ export function createKnexConfig(overrides: Partial<Knex.MySql2ConnectionConfig>
       decimalNumbers: true,
       supportBigNumbers: true,
       charset: 'utf8mb4',
-      allowPublicKeyRetrieval: !config.isProduction,
+      // Without TLS, someone on the network path could swap this key and read the password. In production it
+      // is accepted only when the operator states that the network is private and encrypted.
+      allowPublicKeyRetrieval: !config.isProduction || config.db.privateNetwork,
       ...overrides,
     } as Knex.MySql2ConnectionConfig,
     pool: config.db.pool,

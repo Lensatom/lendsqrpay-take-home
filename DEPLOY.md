@@ -53,6 +53,7 @@ DB_USER=${{mysql.MYSQL_USER}}
 DB_PASSWORD=${{mysql.MYSQL_PASSWORD}}
 DB_NAME=${{mysql.MYSQL_DATABASE}}
 DB_POOL_MAX=10
+DB_PRIVATE_NETWORK=true
 REDIS_URL=redis://${{redis.RAILWAY_PRIVATE_DOMAIN}}:6379
 AUTO_REPAY_ENABLED=true
 ```
@@ -66,18 +67,18 @@ PROVIDER_WEBHOOK_SECRET=<random>
 ADJUTOR_BASE_URL=http://${{karma.RAILWAY_PRIVATE_DOMAIN}}:4010/v2
 ```
 
+`DB_PRIVATE_NETWORK=true` lets the app fetch MySQL's public key without TLS. That is safe here only because Railway encrypts traffic between services. Never set it for a database reached over the internet.
+
 Make each random value with `openssl rand -hex 32`. Deploy `mysql`, `redis` and `karma` first, then `api`, then `worker`. Generate a public domain for `api` only, on port 4000.
 
 ## 2. Sample data
 
-Do this once. **It erases the database it points to.** Turn on public access (TCP proxy) for `mysql`, and run this with the address and port Railway shows:
+Do this once. **It erases the database it points to.** It runs inside Railway, so the database is never opened to the internet.
 
-```bash
-docker compose exec -e DB_HOST=<address> -e DB_PORT=<port> -e DB_USER=lendsqrpay \
-  -e DB_PASSWORD=<password> -e DB_NAME=lendsqrpay api npm run seed
-```
+1. Change the pre-deploy command of `api` to `sh -c "node dist/db/migrate.js latest && node dist/db/seeds/run.js"` and deploy.
+2. As soon as that deploy succeeds, change it back to `node dist/db/migrate.js latest` and deploy again. **If you leave it, every later deploy erases the data.**
 
-Then turn public access off again. The workers charge the late fees within 15 minutes.
+The workers charge the late fees within 15 minutes.
 
 ## 3. Vercel
 
