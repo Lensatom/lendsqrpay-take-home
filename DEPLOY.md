@@ -2,20 +2,30 @@
 
 The website runs on Vercel. Everything else runs in one Railway project, with 2 API and 2 worker instances. Both use free plans, so do not add a card or choose **Upgrade** on either site.
 
-| Service | Root directory | Config file | Instances |
-| --- | --- | --- | --- |
-| `mysql` | `/infra/railway/mysql` | none | 1 |
-| `redis` | `/infra/railway/redis` | none | 1 |
-| `karma` | `/tools/adjutor-mock` | none | 1 |
-| `api` | `/api` | `/api/railway.json` | 2 |
-| `worker` | `/api` | `/api/railway.worker.json` | 2 |
-| Website (Vercel) | `web` | none | managed by Vercel |
+| Service | Root directory | Instances |
+| --- | --- | --- |
+| `mysql` | `/infra/railway/mysql` | 1 |
+| `redis` | `/infra/railway/redis` | 1 |
+| `karma` | `/tools/adjutor-mock` | 1 |
+| `api` | `/api` | 2 |
+| `worker` | `/api` | 2 |
+| Website (Vercel) | `web` | managed by Vercel |
 
-The config files set the start commands and the number of instances. Migrations run once per release, in the API's pre-deploy step, so the two instances never race to run them.
+Railway builds each service from the `Dockerfile` in its root directory. These settings are entered in the dashboard, under **Settings**:
+
+| Setting | `api` | `worker` |
+| --- | --- | --- |
+| Pre-deploy command | `node dist/db/migrate.js latest` | none |
+| Start command | `node dist/server.js` | `node dist/worker.js` |
+| Replicas | 2 | 2 |
+| Healthcheck path | `/health/ready` | none |
+| Draining seconds | 20 | 15 |
+
+Migrations run once per release, in the API's pre-deploy step, so the two instances never race to run them.
 
 ## 1. Railway
 
-Create an empty project. Add five empty services with the names above, and set each one's root directory, config file and variables **before** connecting the GitHub repository. Put them all in the same US East region, which is close to Vercel's default.
+Create an empty project. Add five empty services with the names above, and set each one's root directory, settings and variables **before** connecting the GitHub repository. Put them all in the same US East region, which is close to Vercel's default.
 
 **mysql.** Attach a volume at `/var/lib/mysql-volume`.
 
