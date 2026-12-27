@@ -23,6 +23,17 @@ Railway builds each service from the `Dockerfile` in its root directory. These s
 
 Migrations run once per release, in the API's pre-deploy step, so the two instances never race to run them.
 
+All five services build from this one repository, so without watch paths every push redeploys all of them together. The API's migration step can then start before MySQL is accepting connections and fail with `ECONNREFUSED`. Set these under **Settings**, **Watch Paths**, so a push redeploys only what it changed:
+
+| Service | Watch path |
+| --- | --- |
+| `mysql` | `/infra/railway/mysql/**` |
+| `redis` | `/infra/railway/redis/**` |
+| `karma` | `/tools/adjutor-mock/**` |
+| `api` and `worker` | `/api/**` |
+
+If the API's deploy still fails this way, redeploy `api` alone once MySQL is up.
+
 ## 1. Railway
 
 Create an empty project. Add five empty services with the names above, and set each one's root directory, settings and variables **before** connecting the GitHub repository. Put them all in the same US East region, which is close to Vercel's default.

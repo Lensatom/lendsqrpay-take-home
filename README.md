@@ -10,6 +10,7 @@ This repository holds the whole product:
 | `web/` | Borrower dashboard. Next.js 16 (App Router), React 19, TanStack Query, Tailwind CSS 4, shadcn/ui |
 | `tools/adjutor-mock/` | Local stand-in for the Adjutor Karma blacklist API |
 | `infra/` | Local infrastructure config |
+| `postman/` | Postman collection with every endpoint |
 
 ## Live app
 
@@ -288,6 +289,8 @@ These are rules the rest of the business relies on. Changes must keep them true.
 **Auto-repay.** Off unless `AUTO_REPAY_ENABLED=true`, which must be set for both the API and the worker. When it is off, its three endpoints answer 404 and nothing is collected. When it is on, `GET /loans/:id` also returns `autoRepay`, and the worker looks for due attempts every 2 seconds (`AUTO_REPAY_POLL_MS`). `auto_repay_settings` holds each loan's switch and next attempt, and `auto_repay_attempts` one row per loan and slot. Email and SMS are a stub behind `MessageChannel`. To try it locally, run `AUTO_REPAY_ENABLED=true docker compose up -d api worker`.
 
 ## API reference
+
+Every endpoint can be tried from the [Postman collection](https://www.postman.com/atayerotommiwa-3824589/lendsqrpay/collection/zoqi9cf/lendsqrpay-api), which points at the live app. The same collection is in `postman/lendsqrpay.postman_collection.json`. Run **Log in (demo borrower)** first; the token is saved for the other requests.
 
 All endpoints except `/auth/*`, `/health/*` and `/webhooks/*` need `Authorization: Bearer <token>`. Errors look like `{ "error": { "code", "message", "details?", "requestId" } }`.
 
